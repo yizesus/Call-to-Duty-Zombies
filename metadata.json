@@ -1,0 +1,6 @@
+{
+  "name": "Call of Duty: Zombies 3D",
+  "description": "Full 3D first-person Call of Duty Zombies experience with authentic round system, wall weapons, Mystery Box, Pack-a-Punch, Perk-a-Colas, power switch, barricades, powerups, and classic HUD.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

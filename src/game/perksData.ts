@@ -1,0 +1,58 @@
+import { PerkData, PerkId } from '../types';
+
+export const PERKS_CATALOG: Record<PerkId, PerkData> = {
+  juggernog: {
+    id: 'juggernog',
+    name: 'Juggernog',
+    cost: 2500,
+    color: '#dc2626',
+    icon: 'Shield',
+    description: 'Increases maximum health from 100 to 250. Survive up to 5 hits before downing.',
+    jingle: 'juggernog',
+  },
+  speedcola: {
+    id: 'speedcola',
+    name: 'Speed Cola',
+    cost: 3000,
+    color: '#16a34a',
+    icon: 'Zap',
+    description: 'Reduces reload times by 50% and doubles window barrier repair speed.',
+    jingle: 'speedcola',
+  },
+  doubletap: {
+    id: 'doubletap',
+    name: 'Double Tap Root Beer II',
+    cost: 2000,
+    color: '#ea580c',
+    icon: 'Crosshair',
+    description: 'Increases weapon fire rate by 33% and splits each bullet into two for double damage.',
+    jingle: 'doubletap',
+  },
+  quickrevive: {
+    id: 'quickrevive',
+    name: 'Quick Revive',
+    cost: 500,
+    color: '#0284c7',
+    icon: 'HeartPulse',
+    description: 'Solo self-revive with explosive shockwave + faster health regeneration.',
+    jingle: 'quickrevive',
+  },
+  staminup: {
+    id: 'staminup',
+    name: 'Stamin-Up',
+    cost: 2000,
+    color: '#ca8a04',
+    icon: 'Activity',
+    description: 'Increases sprint speed by 30% and grants infinite sprint stamina.',
+    jingle: 'staminup',
+  },
+  phdflopper: {
+    id: 'phdflopper',
+    name: 'PhD Flopper',
+    cost: 2000,
+    color: '#9333ea',
+    icon: 'Flame',
+    description: 'Immunity to explosive/fall damage + Creates a nuclear explosion when performing a Dolphin Dive onto the ground.',
+    jingle: 'phdflopper',
+  },
+};

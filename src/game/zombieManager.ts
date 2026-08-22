@@ -1,0 +1,665 @@
+import * as THREE from 'three';
+import { BarrierInstance, ZombieInstance, DoorInstance } from '../types';
+import { soundEngine } from '../audio/SoundEngine';
+
+export class ZombieManager {
+  private scene: THREE.Scene;
+  public zombies: ZombieInstance[] = [];
+  public currentRound: number = 1;
+  public totalZombiesInRound: number = 6;
+  public zombiesSpawnedSoFar: number = 0;
+  public zombiesKilledInRound: number = 0;
+  public isRoundActive: boolean = false;
+  public isDogRound: boolean = false;
+  public roundTransitionTimer: number = 0;
+  public lastKillPosition: THREE.Vector3 | null = null;
+  private spawnCooldown: number = 0;
+  private nextId: number = 1;
+
+  // Visual blood particles
+  private bloodParticles: THREE.Points | null = null;
+  private bloodPositions: Float32Array;
+  private bloodVelocities: Float32Array;
+  private bloodCount = 500;
+  private bloodIndex = 0;
+
+  constructor(scene: THREE.Scene) {
+    this.scene = scene;
+    // Initialize blood particle system
+    this.bloodPositions = new Float32Array(this.bloodCount * 3);
+    this.bloodVelocities = new Float32Array(this.bloodCount * 3);
+
+    const bloodGeo = new THREE.BufferGeometry();
+    bloodGeo.setAttribute('position', new THREE.BufferAttribute(this.bloodPositions, 3));
+
+    const bloodMat = new THREE.PointsMaterial({
+      color: 0x991b1b,
+      size: 0.12,
+      transparent: true,
+      opacity: 0.9,
+    });
+    this.bloodParticles = new THREE.Points(bloodGeo, bloodMat);
+    this.scene.add(this.bloodParticles);
+  }
+
+  public startNewGame() {
+    this.clearZombies();
+    this.currentRound = 1;
+    this.setupRound(1);
+  }
+
+  public skipRound(targetRound?: number): number {
+    this.clearZombies();
+    const nextRound = targetRound && targetRound > 0 ? Math.floor(targetRound) : this.currentRound + 1;
+    this.setupRound(nextRound);
+    return nextRound;
+  }
+
+  public setupRound(roundNumber: number) {
+    this.currentRound = roundNumber;
+    this.isDogRound = roundNumber % 5 === 0;
+    this.totalZombiesInRound = this.isDogRound
+      ? Math.min(24, 6 + roundNumber * 2)
+      : Math.floor(6 + roundNumber * 4.5 + Math.pow(roundNumber, 1.2));
+
+    this.zombiesSpawnedSoFar = 0;
+    this.zombiesKilledInRound = 0;
+    this.isRoundActive = true;
+    this.roundTransitionTimer = 0;
+
+    soundEngine.playRoundStart(this.isDogRound);
+  }
+
+  public calculateZombieHealth(round: number): number {
+    if (this.isDogRound) return Math.min(400, 100 + round * 25);
+    // Authentic CoD round formula
+    if (round <= 9) {
+      return 150 + (round - 1) * 100;
+    } else {
+      return Math.floor(950 * Math.pow(1.1, round - 9));
+    }
+  }
+
+  public spawnZombie(spawnPos: THREE.Vector3, isDog = false, targetBarrierId?: number) {
+    const group = new THREE.Group();
+    group.position.copy(spawnPos);
+
+    const maxHp = this.calculateZombieHealth(this.currentRound);
+    let speed = 1.8 + Math.min(4.5, this.currentRound * 0.25); // Walk -> jog -> sprint
+    if (isDog) speed = 5.8;
+
+    if (isDog) {
+      // Create Hellhound 3D Model
+      const houndMat = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.7 });
+      const fireMat = new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 1.2 });
+
+      const houndBody = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.6, 1.4), houndMat);
+      houndBody.position.y = 0.6;
+      houndBody.name = 'torso';
+      group.add(houndBody);
+
+      const houndHead = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.45, 0.6), houndMat);
+      houndHead.position.set(0, 0.9, 0.8);
+      houndHead.name = 'head';
+      group.add(houndHead);
+
+      // Glowing fiery eyes
+      const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 6), fireMat);
+      eyeL.position.set(-0.15, 0.95, 1.12);
+      eyeL.name = 'head';
+      const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 6), fireMat);
+      eyeR.position.set(0.15, 0.95, 1.12);
+      eyeR.name = 'head';
+      group.add(eyeL, eyeR);
+    } else {
+      // Create Authentic Nazi Zombie 3D Model with Yellow Glowing Eyes & Tattered Uniform
+      const skinMat = new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.9 });
+      const uniformMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.85 });
+      const eyeMat = new THREE.MeshStandardMaterial({
+        color: 0xfacc15,
+        emissive: 0xeab308,
+        emissiveIntensity: 2.0,
+      });
+
+      // Torso
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.0, 0.4), uniformMat);
+      torso.position.y = 1.4;
+      torso.name = 'torso';
+      group.add(torso);
+
+      // Head (Headshot target!)
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.55, 0.5), skinMat);
+      head.position.set(0, 2.15, 0);
+      head.name = 'head';
+      group.add(head);
+
+      // Yellow glowing Nazi Zombie eyes
+      const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 6), eyeMat);
+      eyeL.position.set(-0.14, 2.18, 0.26);
+      eyeL.name = 'head';
+      const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 6), eyeMat);
+      eyeR.position.set(0.14, 2.18, 0.26);
+      eyeR.name = 'head';
+      group.add(eyeL, eyeR);
+
+      // Arms reaching forward (classic zombie pose)
+      const armL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.85, 0.24), skinMat);
+      armL.position.set(-0.52, 1.4, 0.35);
+      armL.rotation.x = -Math.PI / 3;
+      armL.name = 'armL';
+
+      const armR = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.85, 0.24), skinMat);
+      armR.position.set(0.52, 1.4, 0.35);
+      armR.rotation.x = -Math.PI / 3;
+      armR.name = 'armR';
+      group.add(armL, armR);
+
+      // Legs
+      const legL = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.9, 0.3), uniformMat);
+      legL.position.set(-0.24, 0.45, 0);
+      legL.name = 'legL';
+
+      const legR = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.9, 0.3), uniformMat);
+      legR.position.set(0.24, 0.45, 0);
+      legR.name = 'legR';
+      group.add(legL, legR);
+    }
+
+    this.scene.add(group);
+
+    const zombie: ZombieInstance = {
+      id: this.nextId++,
+      mesh: group,
+      health: maxHp,
+      maxHealth: maxHp,
+      speed,
+      isDog,
+      isCrawler: false,
+      isAttacking: false,
+      attackCooldown: 0,
+      walkCycle: Math.random() * 10,
+      position: { x: spawnPos.x, y: 0, z: spawnPos.z },
+      targetBarrierId,
+    };
+
+    this.zombies.push(zombie);
+    this.zombiesSpawnedSoFar++;
+  }
+
+  public emitBloodParticles(position: THREE.Vector3, isHeadshot: boolean = false) {
+    const count = isHeadshot ? 35 : 15;
+    for (let i = 0; i < count; i++) {
+      const idx = (this.bloodIndex + i) % this.bloodCount;
+      this.bloodPositions[idx * 3] = position.x + (Math.random() - 0.5) * 0.2;
+      this.bloodPositions[idx * 3 + 1] = position.y + (Math.random() - 0.5) * 0.2;
+      this.bloodPositions[idx * 3 + 2] = position.z + (Math.random() - 0.5) * 0.2;
+
+      this.bloodVelocities[idx * 3] = (Math.random() - 0.5) * 4;
+      this.bloodVelocities[idx * 3 + 1] = Math.random() * 4 + 1;
+      this.bloodVelocities[idx * 3 + 2] = (Math.random() - 0.5) * 4;
+    }
+    this.bloodIndex = (this.bloodIndex + count) % this.bloodCount;
+  }
+
+  private getZone(pos: THREE.Vector3): string {
+    if (pos.z > 12.5) {
+      if (pos.x < -17.5) return 'lab';
+      return 'courtyard';
+    } else if (pos.z < -11.5) {
+      return 'balcony';
+    }
+    return 'spawn';
+  }
+
+  private getFloorY(x: number, z: number): number {
+    let floorY = 0;
+    if (x >= 2.0 && x <= 6.0 && z <= -12.0 && z >= -21.0) {
+      const t = (-12.0 - z) / 9.0;
+      floorY = Math.max(0, Math.min(1, t)) * 4.5;
+    } else if (
+      (z < -21.0 && x >= -18.0 && x <= 6.0) ||
+      (z <= -12.0 && x >= -18.0 && x <= 2.0)
+    ) {
+      floorY = 4.5;
+    }
+    return floorY;
+  }
+
+  private moveWithWallCollision(
+    mesh: THREE.Object3D,
+    deltaX: number,
+    deltaZ: number,
+    colliders: THREE.Box3[],
+    radius = 0.38
+  ) {
+    const zFeetY = mesh.position.y;
+    const zHeadY = mesh.position.y + 1.8;
+
+    // Test X Axis
+    if (Math.abs(deltaX) > 0.0001) {
+      const testX = mesh.position.x + deltaX;
+      let collideX = false;
+      for (const box of colliders) {
+        if ((box as any).isBarrier) continue;
+        if (zFeetY <= box.max.y && zHeadY >= box.min.y) {
+          if (
+            testX + radius > box.min.x &&
+            testX - radius < box.max.x &&
+            mesh.position.z + radius > box.min.z &&
+            mesh.position.z - radius < box.max.z
+          ) {
+            collideX = true;
+            break;
+          }
+        }
+      }
+      if (!collideX) mesh.position.x = testX;
+    }
+
+    // Test Z Axis
+    if (Math.abs(deltaZ) > 0.0001) {
+      const testZ = mesh.position.z + deltaZ;
+      let collideZ = false;
+      for (const box of colliders) {
+        if ((box as any).isBarrier) continue;
+        if (zFeetY <= box.max.y && zHeadY >= box.min.y) {
+          if (
+            mesh.position.x + radius > box.min.x &&
+            mesh.position.x - radius < box.max.x &&
+            testZ + radius > box.min.z &&
+            testZ - radius < box.max.z
+          ) {
+            collideZ = true;
+            break;
+          }
+        }
+      }
+      if (!collideZ) mesh.position.z = testZ;
+    }
+
+    mesh.position.y = this.getFloorY(mesh.position.x, mesh.position.z);
+  }
+
+  public update(
+    delta: number,
+    playerPos: THREE.Vector3,
+    barriers: BarrierInstance[],
+    colliders: THREE.Box3[],
+    doors: DoorInstance[],
+    spawnPoints: THREE.Vector3[],
+    onZombieAttackPlayer: (damage: number) => void,
+    onRoundComplete: (round: number, isDogRound: boolean, dropPosition: THREE.Vector3 | null) => void
+  ) {
+    // Spawning pacing logic
+    if (this.isRoundActive && this.zombiesSpawnedSoFar < this.totalZombiesInRound) {
+      this.spawnCooldown -= delta;
+      const maxConcurrent = Math.min(24, 6 + this.currentRound * 2);
+      if (this.spawnCooldown <= 0 && this.zombies.length < maxConcurrent) {
+        
+        // Strict Zone-based spawn logic
+        const playerZone = this.getZone(playerPos);
+        
+        const door1 = doors.find(d => d.id === 1); // Courtyard door
+        const door3 = doors.find(d => d.id === 3); // Lab door
+        
+        const spawnRoomPoints = [spawnPoints[0], spawnPoints[1]];
+        const courtyardPoints = [spawnPoints[2], spawnPoints[3]];
+        const labPoints = [spawnPoints[4], spawnPoints[5]];
+        
+        const activeSpawns: THREE.Vector3[] = [];
+        
+        if (playerZone === 'spawn' || playerZone === 'balcony') {
+          activeSpawns.push(...spawnRoomPoints);
+          if (door1?.isUnlocked) activeSpawns.push(...courtyardPoints);
+        } else if (playerZone === 'courtyard') {
+          activeSpawns.push(...courtyardPoints);
+          activeSpawns.push(...spawnRoomPoints); // Always connected
+          if (door3?.isUnlocked) activeSpawns.push(...labPoints);
+        } else if (playerZone === 'lab') {
+          activeSpawns.push(...labPoints);
+          if (door3?.isUnlocked) activeSpawns.push(...courtyardPoints);
+          // Don't spawn in spawn room if player is in the lab to prevent cross-map pathing
+        }
+
+        // Prefer spawn points that are somewhat close to the player to avoid long travel times
+        let validSpawns = activeSpawns.filter(s => s.distanceTo(playerPos) < 45);
+        if (validSpawns.length === 0) validSpawns = activeSpawns;
+
+        const spawn = validSpawns[Math.floor(Math.random() * validSpawns.length)];
+
+        let closestBarrierId: number | undefined = undefined;
+        let minDist = Infinity;
+        for (const b of barriers) {
+           const dist = spawn.distanceTo(new THREE.Vector3(b.position.x, 0, b.position.z));
+           if (dist < minDist) {
+             minDist = dist;
+             closestBarrierId = b.id;
+           }
+        }
+        this.spawnZombie(spawn, this.isDogRound, closestBarrierId);
+        this.spawnCooldown = Math.max(0.4, 2.5 - this.currentRound * 0.15);
+      }
+    }
+
+    // Check round completion
+    if (
+      this.isRoundActive &&
+      this.zombiesSpawnedSoFar >= this.totalZombiesInRound &&
+      this.zombies.length === 0
+    ) {
+      this.isRoundActive = false;
+      this.roundTransitionTimer = 7.0; // 7 seconds intermission
+      soundEngine.playRoundEnd();
+      const dropPos = this.lastKillPosition ? this.lastKillPosition.clone() : null;
+      onRoundComplete(this.currentRound, this.isDogRound, dropPos);
+    }
+
+    // Intermission countdown
+    if (!this.isRoundActive) {
+      this.roundTransitionTimer -= delta;
+      if (this.roundTransitionTimer <= 0) {
+        this.setupRound(this.currentRound + 1);
+      }
+    }
+
+    // Update Blood particles physics
+    if (this.bloodParticles) {
+      const posAttr = this.bloodParticles.geometry.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < this.bloodCount; i++) {
+        if (this.bloodPositions[i * 3 + 1] > 0.05) {
+          this.bloodVelocities[i * 3 + 1] -= 9.8 * delta; // Gravity
+          this.bloodPositions[i * 3] += this.bloodVelocities[i * 3] * delta;
+          this.bloodPositions[i * 3 + 1] += this.bloodVelocities[i * 3 + 1] * delta;
+          this.bloodPositions[i * 3 + 2] += this.bloodVelocities[i * 3 + 2] * delta;
+        }
+      }
+      posAttr.needsUpdate = true;
+    }
+
+    // Update active zombies
+    for (let i = this.zombies.length - 1; i >= 0; i--) {
+      const z = this.zombies[i];
+      const zMesh = z.mesh;
+
+      z.attackCooldown -= delta;
+      z.walkCycle += delta * (z.speed * 1.5);
+
+      // Check if zombie is tearing down a barrier plank
+      let targetPos = playerPos;
+      let blockedByBarrier: BarrierInstance | null = null;
+      let isTargetingBarrier = false;
+
+      if (z.targetBarrierId !== undefined) {
+        const tb = barriers.find(b => b.id === z.targetBarrierId);
+        if (tb) {
+          const barrierVec = new THREE.Vector3(tb.position.x, tb.position.y, tb.position.z);
+          const distToBarrier = new THREE.Vector3(zMesh.position.x, 0, zMesh.position.z).distanceTo(new THREE.Vector3(tb.position.x, 0, tb.position.z));
+          
+          if (distToBarrier < 2.2 && tb.planks > 0) {
+            // Reached its designated barrier and it has planks
+            blockedByBarrier = tb;
+          } else if (distToBarrier < 0.3) {
+            // Planks are gone, zombie has walked through the barrier center
+            z.targetBarrierId = undefined;
+          } else {
+            // Still walking to the barrier
+            targetPos = barrierVec;
+            isTargetingBarrier = true;
+          }
+        } else {
+          z.targetBarrierId = undefined;
+        }
+      }
+
+      if (blockedByBarrier) {
+        // Tear down plank
+        if (z.attackCooldown <= 0) {
+          blockedByBarrier.planks--;
+          if (blockedByBarrier.plankMeshes[blockedByBarrier.planks]) {
+            blockedByBarrier.plankMeshes[blockedByBarrier.planks].visible = false;
+          }
+          soundEngine.playBarrierRepair();
+          z.attackCooldown = 1.4;
+        }
+      } else {
+        // Navigate towards player or waypoint
+        let waypoint = new THREE.Vector3(targetPos.x, targetPos.y - 1.8, targetPos.z);
+        
+        if (!isTargetingBarrier) {
+          const zombieZone = this.getZone(zMesh.position);
+          const pZone = this.getZone(playerPos);
+          if (zombieZone !== pZone) {
+            if (zombieZone === 'spawn' && (pZone === 'courtyard' || pZone === 'lab')) {
+              waypoint.set(0, zMesh.position.y, 14); // Cross boundary into Courtyard
+            } else if (zombieZone === 'courtyard' && (pZone === 'spawn' || pZone === 'balcony')) {
+              waypoint.set(0, zMesh.position.y, 10); // Cross boundary into Spawn
+            } else if (zombieZone === 'courtyard' && pZone === 'lab') {
+              waypoint.set(-20, zMesh.position.y, 32); // Cross boundary into Lab
+            } else if (zombieZone === 'lab' && (pZone === 'courtyard' || pZone === 'spawn' || pZone === 'balcony')) {
+              waypoint.set(-15, zMesh.position.y, 32); // Cross boundary into Courtyard
+            } else if (zombieZone === 'spawn' && pZone === 'balcony') {
+              waypoint.set(4, zMesh.position.y, -15); // Cross boundary onto Stairs/Balcony
+            } else if (zombieZone === 'balcony' && (pZone === 'spawn' || pZone === 'courtyard' || pZone === 'lab')) {
+              waypoint.set(4, zMesh.position.y, -9); // Cross boundary into Spawn
+            }
+          }
+        }
+
+        const realDistToPlayer = new THREE.Vector3(targetPos.x, targetPos.y - 1.8, targetPos.z).distanceTo(zMesh.position);
+        
+        const dirToWaypoint = new THREE.Vector3().subVectors(waypoint, zMesh.position);
+        dirToWaypoint.y = 0;
+        const distToWaypoint = dirToWaypoint.length();
+
+        if (distToWaypoint > 0.1) {
+          dirToWaypoint.normalize();
+
+          // Apply crowd separation steering away from nearby zombies to fan out along path
+          const separation = new THREE.Vector3();
+          let neighbors = 0;
+          const zCount = this.zombies.length;
+          for (let k = 0; k < zCount; k++) {
+            if (k === i) continue;
+            const otherZ = this.zombies[k];
+            const dx = zMesh.position.x - otherZ.mesh.position.x;
+            const dz = zMesh.position.z - otherZ.mesh.position.z;
+            const dSq = dx * dx + dz * dz;
+            const repulseRadius = (z.isDog || otherZ.isDog) ? 1.0 : 1.3;
+            if (dSq < repulseRadius * repulseRadius && dSq > 0.0001) {
+              const d = Math.sqrt(dSq);
+              const force = (repulseRadius - d) / repulseRadius;
+              separation.x += (dx / d) * force;
+              separation.z += (dz / d) * force;
+              neighbors++;
+            }
+          }
+          if (neighbors > 0) {
+            separation.divideScalar(neighbors);
+            dirToWaypoint.addScaledVector(separation, 1.3);
+            if (dirToWaypoint.lengthSq() > 0.001) {
+              dirToWaypoint.normalize();
+            }
+          }
+
+          zMesh.lookAt(zMesh.position.x + dirToWaypoint.x, zMesh.position.y, zMesh.position.z + dirToWaypoint.z);
+
+          // Attack player if within 3D swipe range (1.8 units to account for height differences slightly)
+          if (realDistToPlayer < 1.8 && !isTargetingBarrier) {
+            if (z.attackCooldown <= 0) {
+              soundEngine.playZombieAttack();
+              const damage = z.isDog ? 60 : 50; // 2 hits without Juggernog = 100 dmg
+              onZombieAttackPlayer(damage);
+              z.attackCooldown = 1.2;
+            }
+          } else {
+            // Move forward with wall collision
+            const zRadius = z.isDog ? 0.35 : 0.38;
+            const moveX = dirToWaypoint.x * z.speed * delta;
+            const moveZ = dirToWaypoint.z * z.speed * delta;
+            this.moveWithWallCollision(zMesh, moveX, moveZ, colliders, zRadius);
+          }
+        }
+
+        // Limb animation
+        if (!z.isDog) {
+          const legL = zMesh.getObjectByName('legL');
+          const legR = zMesh.getObjectByName('legR');
+          const armL = zMesh.getObjectByName('armL');
+          const armR = zMesh.getObjectByName('armR');
+
+          if (legL && legR) {
+            legL.rotation.x = Math.sin(z.walkCycle) * 0.6;
+            legR.rotation.x = -Math.sin(z.walkCycle) * 0.6;
+          }
+          if (armL && armR) {
+            armL.rotation.x = -Math.PI / 3 + Math.sin(z.walkCycle) * 0.2;
+            armR.rotation.x = -Math.PI / 3 - Math.sin(z.walkCycle) * 0.2;
+          }
+        }
+      }
+
+      // Random ambient groans
+      if (Math.random() < 0.005) {
+        if (z.isDog) soundEngine.playHellhoundBark();
+        else soundEngine.playZombieGroan(false);
+      }
+
+      // Sync position data
+      z.position.x = zMesh.position.x;
+      z.position.y = zMesh.position.y;
+      z.position.z = zMesh.position.z;
+    }
+
+    // --- ZOMBIE-TO-ZOMBIE HARD COLLISION / SEPARATION SOLVER ---
+    // Multi-pass iterative relaxation ensures zombies never intersect or clump inside each other
+    const ZOMBIE_BODY_RADIUS = 0.42;
+    const DOG_BODY_RADIUS = 0.38;
+    const passes = 2;
+
+    for (let pass = 0; pass < passes; pass++) {
+      const len = this.zombies.length;
+      for (let a = 0; a < len; a++) {
+        const za = this.zombies[a];
+        const posA = za.mesh.position;
+        const rA = za.isDog ? DOG_BODY_RADIUS : ZOMBIE_BODY_RADIUS;
+
+        // 1. Resolve against all other zombies
+        for (let b = a + 1; b < len; b++) {
+          const zb = this.zombies[b];
+          const posB = zb.mesh.position;
+          const rB = zb.isDog ? DOG_BODY_RADIUS : ZOMBIE_BODY_RADIUS;
+          const minSafeDist = rA + rB; // ~0.84m clearance
+
+          let dx = posA.x - posB.x;
+          let dz = posA.z - posB.z;
+          let distSq = dx * dx + dz * dz;
+
+          if (distSq < minSafeDist * minSafeDist) {
+            let dist = Math.sqrt(distSq);
+            let pushX = 0;
+            let pushZ = 0;
+
+            if (dist < 0.0001) {
+              const angle = ((a * 73 + b * 19) % 360) * (Math.PI / 180);
+              pushX = Math.cos(angle);
+              pushZ = Math.sin(angle);
+              dist = 0.0001;
+            } else {
+              pushX = dx / dist;
+              pushZ = dz / dist;
+            }
+
+            const overlap = (minSafeDist - dist) * 0.5;
+            this.moveWithWallCollision(za.mesh, pushX * overlap, pushZ * overlap, colliders, rA);
+            this.moveWithWallCollision(zb.mesh, -pushX * overlap, -pushZ * overlap, colliders, rB);
+          }
+        }
+
+        // 2. Resolve against player cylinder to prevent clumping inside the player
+        const playerRadius = 0.42;
+        const playerDx = posA.x - playerPos.x;
+        const playerDz = posA.z - playerPos.z;
+        const playerDistSq = playerDx * playerDx + playerDz * playerDz;
+        const pSafeDist = rA + playerRadius;
+
+        if (playerDistSq < pSafeDist * pSafeDist) {
+          let pDist = Math.sqrt(playerDistSq);
+          if (pDist < 0.0001) pDist = 0.0001;
+          const pOverlap = pSafeDist - pDist;
+          const pPushX = (playerDx / pDist) * pOverlap;
+          const pPushZ = (playerDz / pDist) * pOverlap;
+          this.moveWithWallCollision(za.mesh, pPushX, pPushZ, colliders, rA);
+        }
+
+        // Sync post-collision position data
+        za.position.x = za.mesh.position.x;
+        za.position.y = za.mesh.position.y;
+        za.position.z = za.mesh.position.z;
+      }
+    }
+  }
+
+  public isInsidePlayableMap(position: THREE.Vector3): boolean {
+    const { x, z } = position;
+    // 1. Spawn Room
+    if (x >= -11.6 && x <= 11.6 && z >= -11.6 && z <= 12.0) return true;
+    // 2. Courtyard
+    if (x >= -17.6 && x <= 17.6 && z >= 11.8 && z <= 43.6) return true;
+    // 3. Balcony & Stairs
+    if (x >= -17.6 && x <= 5.8 && z >= -27.6 && z <= -11.6) return true;
+    // 4. Power Station & Lab
+    if (x >= -35.6 && x <= -17.8 && z >= 16.4 && z <= 43.6) return true;
+
+    return false;
+  }
+
+  public damageZombie(
+    zombieId: number,
+    damage: number,
+    isHeadshot: boolean,
+    hitPoint: THREE.Vector3,
+    isInstantKill: boolean = false,
+    headshotMultiplier: number = 3.5
+  ): { killed: boolean; headshot: boolean; position: THREE.Vector3; isInsideMap: boolean } {
+    const idx = this.zombies.findIndex((z) => z.id === zombieId);
+    if (idx === -1) return { killed: false, headshot: false, position: hitPoint, isInsideMap: false };
+
+    const zombie = this.zombies[idx];
+    const actualDamage = isInstantKill ? zombie.health + 100 : isHeadshot ? damage * headshotMultiplier : damage;
+
+    zombie.health -= actualDamage;
+    this.emitBloodParticles(hitPoint, isHeadshot);
+    soundEngine.playHitmarker(isHeadshot);
+
+    if (zombie.health <= 0) {
+      const pos = zombie.mesh.position.clone();
+      const isInsideMap = zombie.targetBarrierId === undefined && this.isInsidePlayableMap(pos);
+      this.lastKillPosition = pos.clone();
+      this.scene.remove(zombie.mesh);
+      this.zombies.splice(idx, 1);
+      this.zombiesKilledInRound++;
+      return { killed: true, headshot: isHeadshot, position: pos, isInsideMap };
+    }
+
+    return { killed: false, headshot: isHeadshot, position: hitPoint, isInsideMap: false };
+  }
+
+  public nukeAllZombies(): number {
+    const count = this.zombies.length;
+    for (const z of this.zombies) {
+      this.lastKillPosition = z.mesh.position.clone();
+      this.emitBloodParticles(z.mesh.position, false);
+      this.scene.remove(z.mesh);
+    }
+    this.zombiesKilledInRound += count;
+    this.zombies = [];
+    return count;
+  }
+
+  public clearZombies() {
+    for (const z of this.zombies) {
+      this.scene.remove(z.mesh);
+    }
+    this.zombies = [];
+  }
+}

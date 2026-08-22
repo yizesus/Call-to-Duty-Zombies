@@ -1,0 +1,33 @@
+@import url('https://fonts.googleapis.com/css2?family=Road+Rage&family=Teko:wght@400;500;600;700&display=swap');
+@import "tailwindcss";
+
+@keyframes fadeUp {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-24px) scale(1.15);
+  }
+}
+
+.animate-fade-up {
+  animation: fadeUp 0.85s ease-out forwards;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.3s ease-out forwards;
+}
+
