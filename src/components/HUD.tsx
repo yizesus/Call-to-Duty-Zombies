@@ -11,6 +11,7 @@ interface HUDProps {
   interactPrompt: string | null;
   pointNotifications: PointNotification[];
   hitmarker: { active: boolean; isHeadshot: boolean };
+  nukeFlash: boolean;
   activePowerUps: Record<PowerUpType, number>;
   isDogRound: boolean;
   powerOn: boolean;
@@ -69,6 +70,7 @@ export const HUD: React.FC<HUDProps> = ({
   interactPrompt,
   pointNotifications,
   hitmarker,
+  nukeFlash,
   activePowerUps,
   isDogRound,
   powerOn,
@@ -96,11 +98,24 @@ export const HUD: React.FC<HUDProps> = ({
   // Bullet capacity indicator pips (up to 12 visible ticks)
   const maxPips = 12;
   const currentMag = currentWeaponSlot ? currentWeaponSlot.currentMag : 0;
-  const magCapacity = currentWeaponSlot ? currentWeaponSlot.weapon.magSize : 1;
+  const magCapacity = currentWeaponSlot ? currentWeaponSlot.weapon.magazineSize : 1;
   const filledPips = Math.round((currentMag / magCapacity) * maxPips);
 
   return (
     <div className="pointer-events-none absolute inset-0 select-none overflow-hidden text-white" style={{ fontFamily: '"Teko", sans-serif' }}>
+      <AnimatePresence>
+        {nukeFlash && (
+          <motion.div
+            key="nuke-flash"
+            initial={{ opacity: 1 }}
+            animate={{ opacity: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.65, ease: 'easeOut' }}
+            className="absolute inset-0 z-50 bg-white"
+          />
+        )}
+      </AnimatePresence>
+
       {/* 1. Blood Screen Overlay (Low Health Damage Vignette) */}
       <div
         className="absolute inset-0 transition-opacity duration-300 pointer-events-none z-10"
@@ -171,7 +186,7 @@ export const HUD: React.FC<HUDProps> = ({
       )}
 
       {/* 6. Bottom-Left: BO3 Style (Character, Score, Round, Perks) */}
-      <div className="absolute bottom-6 sm:bottom-7 left-6 sm:left-8 z-20 flex flex-col gap-1.5">
+      <div className="absolute bottom-16 sm:bottom-20 left-6 sm:left-8 z-20 flex flex-col gap-1.5">
         {/* Score & Character Portrait Row */}
         <div className="flex items-end gap-3 mb-1">
           {/* Character Portrait Placeholder */}
@@ -200,16 +215,27 @@ export const HUD: React.FC<HUDProps> = ({
             </div>
             
             {/* Floating Point Gains */}
-            <div className="absolute -top-6 left-full ml-3 flex flex-col space-y-0.5 pointer-events-none z-30">
-              {pointNotifications.map((notif) => {
+            <div className="absolute -top-8 left-[4.5rem] w-48 h-20 pointer-events-none z-30">
+              <AnimatePresence initial={false}>
+              {pointNotifications.map((notif, index) => {
                 const isPhd = notif.type === 'phd_flopper';
                 const isHeadshot = notif.type === 'headshot_kill';
                 const isKnife = notif.type === 'knife_kill';
                 const isHit = notif.type === 'hit';
                 return (
-                  <div
+                  <motion.div
                     key={notif.id}
-                    className={`font-mono font-bold animate-fade-up drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)] whitespace-nowrap flex items-center gap-1.5 ${
+                    initial={{ opacity: 0, y: 8, x: 0, scale: 0.65 }}
+                    animate={{
+                      opacity: 1,
+                      y: -18 - index * 4,
+                      x: notif.id % 2 === 0 ? 0 : 12,
+                      scale: 1.05,
+                    }}
+                    exit={{ opacity: 0, y: -42, scale: 1.2 }}
+                    transition={{ duration: 0.35, ease: 'easeOut' }}
+                    style={{ top: `${index * 13}px` }}
+                    className={`absolute left-0 font-mono font-bold drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)] whitespace-nowrap flex items-center gap-1.5 ${
                       isPhd
                         ? 'text-fuchsia-400 text-sm sm:text-base font-black drop-shadow-[0_0_10px_rgba(217,70,239,0.8)]'
                         : isHeadshot
@@ -235,15 +261,16 @@ export const HUD: React.FC<HUDProps> = ({
                       <span className="text-[10px] tracking-wider uppercase bg-amber-500/25">
                       </span>
                     )}
-                  </div>
+                  </motion.div>
                 );
               })}
+              </AnimatePresence>
             </div>
           </div>
         </div>
 
         {/* Round Counter & Perks Row */}
-        <div className="flex items-center gap-3">
+        <div className="relative top-4 sm:top-5 flex items-center gap-3">
           <div className="flex items-center justify-center min-w-10 text-center h-9 sm:h-10 relative">
             <AnimatePresence mode="wait">
               <motion.div
@@ -316,8 +343,22 @@ export const HUD: React.FC<HUDProps> = ({
       {/* 8. Bottom-Right: Weapon Arsenal (Ammo On Left, Grenades On Right, Above Weapon Name) */}
       {currentWeaponSlot && (
         <div className="absolute bottom-6 sm:bottom-8 right-6 sm:right-8 z-20 flex flex-col items-end gap-1.5">
+          {stats.stance && stats.stance !== 'stand' && (
+            <div className="flex justify-end w-full">
+              <span className={`text-[10px] sm:text-xs font-black tracking-widest px-2 py-0.5 rounded-xs border uppercase shadow-md animate-pulse ${
+                stats.stance === 'dive'
+                  ? 'border-amber-400/60 bg-amber-950/80 text-amber-300 shadow-[0_0_10px_rgba(251,191,36,0.4)]'
+                  : stats.stance === 'slide'
+                  ? 'border-cyan-400/40 bg-cyan-950/70 text-cyan-300 shadow-[0_0_8px_rgba(34,211,238,0.3)]'
+                  : 'border-zinc-500/40 bg-zinc-900/80 text-zinc-300'
+              }`}>
+                {stats.stance === 'dive' ? 'DOLPHIN DIVE' : stats.stance === 'slide' ? 'SLIDING' : stats.stance === 'crouch' ? 'CROUCHED' : 'PRONE'}
+              </span>
+            </div>
+          )}
+
           {/* Top Row: Ammo Counts (Mag / Reserve) on Left, Grenades on Right */}
-          <div className="flex items-end gap-3.5">
+          <div className="flex items-center gap-3.5 h-16 sm:h-20">
             {/* Ammo Readout */}
             <div className="flex items-baseline text-cyan-400 drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)] leading-none">
               <span
@@ -338,7 +379,7 @@ export const HUD: React.FC<HUDProps> = ({
             </div>
 
             {/* Grenade Stash */}
-            <div className="flex items-center justify-start gap-1 mb-1">
+            <div className="flex items-center justify-start gap-1">
               {Array.from({ length: stats.maxGrenades }).map((_, i) => (
                 <div
                   key={i}
@@ -354,17 +395,6 @@ export const HUD: React.FC<HUDProps> = ({
 
           {/* Bottom Row: Weapon Name & Stance */}
           <div className="flex items-center gap-2">
-            {stats.stance && stats.stance !== 'stand' && (
-              <span className={`text-[10px] sm:text-xs font-black tracking-widest px-2 py-0.5 rounded-xs border uppercase shadow-md animate-pulse ${
-                stats.stance === 'dive'
-                  ? 'border-amber-400/60 bg-amber-950/80 text-amber-300 shadow-[0_0_10px_rgba(251,191,36,0.4)]'
-                  : stats.stance === 'slide'
-                  ? 'border-cyan-400/40 bg-cyan-950/70 text-cyan-300 shadow-[0_0_8px_rgba(34,211,238,0.3)]'
-                  : 'border-zinc-500/40 bg-zinc-900/80 text-zinc-300'
-              }`}>
-                {stats.stance === 'dive' ? '🌊 DOLPHIN DIVE' : stats.stance === 'slide' ? '⚡ SLIDING' : stats.stance === 'crouch' ? '▼ CROUCHED' : '▼ PRONE'}
-              </span>
-            )}
             <div className="text-base sm:text-xl font-bold tracking-widest uppercase text-white drop-shadow-md leading-none text-right">
               {currentWeaponSlot.isPackAPunched
                 ? currentWeaponSlot.weapon.papName

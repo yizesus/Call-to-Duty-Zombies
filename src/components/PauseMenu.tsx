@@ -162,6 +162,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
     { label: '/pap', desc: 'Upgrade current weapon', cmd: '/pap', color: 'border-blue-500/60 text-blue-300 hover:bg-blue-950/50' },
     { label: '/allperks', desc: 'Unlock all perks', cmd: '/allperks', color: 'border-yellow-500/60 text-yellow-300 hover:bg-yellow-950/50' },
     { label: '/nuke', desc: 'Vaporize all zombies', cmd: '/nuke', color: 'border-red-600/60 text-red-400 hover:bg-red-950/50' },
+    { label: '/dropall', desc: 'Drop all power-ups safely', cmd: '/dropall', color: 'border-emerald-500/60 text-emerald-300 hover:bg-emerald-950/50' },
     { label: '/power', desc: 'Turn on main power', cmd: '/power', color: 'border-yellow-500/60 text-yellow-300 hover:bg-yellow-950/50' },
     { label: '/openall', desc: 'Clear all debris & doors', cmd: '/openall', color: 'border-zinc-500/60 text-zinc-300 hover:bg-zinc-800/50' },
     { label: '/menu', desc: 'Return to Main Menu', cmd: '/menu', color: 'border-zinc-500/60 text-zinc-300 hover:bg-zinc-800/50' },
@@ -349,7 +350,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
 
             <div className="text-[11px] text-zinc-400 flex items-center justify-between">
               <span>ProTip: Press <kbd className="px-1.5 py-0.5 bg-zinc-800 rounded-xs border border-white/10 text-white text-[10px]">Enter</kbd> to execute, <kbd className="px-1.5 py-0.5 bg-zinc-800 rounded-xs border border-white/10 text-white text-[10px]">↑/↓</kbd> for history</span>
-              <span className="text-zinc-500">Commands: /skipround, /points, /give, /pap, /god, /maxammo</span>
+              <span className="text-zinc-500">Commands: /skipround, /points, /give, /pap, /god, /maxammo, /dropall</span>
             </div>
           </div>
         )}
@@ -408,6 +409,22 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
                   step="0.05"
                   value={settings.musicVolume}
                   onChange={(e) => onUpdateSettings({ musicVolume: parseFloat(e.target.value) })}
+                  className="w-full accent-yellow-500"
+                />
+              </div>
+
+              <div>
+                <div className="flex justify-between text-xs text-zinc-400 mb-1">
+                  <span>Voice Announcements</span>
+                  <span className="text-white font-bold">{Math.round(settings.voiceVolume * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={settings.voiceVolume}
+                  onChange={(e) => onUpdateSettings({ voiceVolume: parseFloat(e.target.value) })}
                   className="w-full accent-yellow-500"
                 />
               </div>

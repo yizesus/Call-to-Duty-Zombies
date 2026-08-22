@@ -750,6 +750,23 @@ export const BO3ZombiesMenu: React.FC<BO3ZombiesMenuProps> = ({
                 />
               </div>
 
+              {/* Voice Volume */}
+              <div className="flex flex-col gap-1.5">
+                <div className="flex justify-between text-zinc-300">
+                  <span>VOICE ANNOUNCEMENTS</span>
+                  <span className="text-cyan-400 font-bold">{Math.round(settings.voiceVolume * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={settings.voiceVolume}
+                  onChange={(e) => onUpdateSettings({ voiceVolume: Number(e.target.value) })}
+                  className="accent-cyan-500 w-full"
+                />
+              </div>
+
               {/* Toggles */}
               <div className="pt-4 border-t border-white/10 grid grid-cols-2 gap-3">
                 <label className="flex items-center gap-2 text-zinc-300 cursor-pointer">

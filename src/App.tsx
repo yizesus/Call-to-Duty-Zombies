@@ -12,6 +12,7 @@ export default function App() {
     masterVolume: 0.8,
     sfxVolume: 0.85,
     musicVolume: 0.65,
+    voiceVolume: 0.8,
     showCrosshair: true,
     showMinimap: false,
     bloodEffects: true,
@@ -22,6 +23,7 @@ export default function App() {
     setSettings((prev) => {
       const updated = { ...prev, ...newSettings };
       soundEngine.setVolumes(updated.masterVolume, updated.sfxVolume, updated.musicVolume);
+      soundEngine.setVoiceVolume(updated.voiceVolume);
       return updated;
     });
   };
@@ -29,6 +31,7 @@ export default function App() {
   const handleStartGame = () => {
     soundEngine.init();
     soundEngine.setVolumes(settings.masterVolume, settings.sfxVolume, settings.musicVolume);
+    soundEngine.setVoiceVolume(settings.voiceVolume);
     setIsPlaying(true);
   };
 

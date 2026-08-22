@@ -6,6 +6,7 @@ class SoundEngine {
   private masterGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
   private musicGain: GainNode | null = null;
+  private voiceVolume = 0.8;
   private isMuted: boolean = false;
   private heartbeatInterval: any = null;
 
@@ -43,6 +44,10 @@ class SoundEngine {
     this.masterGain.gain.setTargetAtTime(master, now, 0.05);
     this.sfxGain.gain.setTargetAtTime(sfx, now, 0.05);
     this.musicGain.gain.setTargetAtTime(music, now, 0.05);
+  }
+
+  public setVoiceVolume(volume: number) {
+    this.voiceVolume = Math.max(0, Math.min(1, volume));
   }
 
   // --- WEAPON SOUNDS ---
@@ -731,7 +736,7 @@ class SoundEngine {
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.rate = 0.95;
       utterance.pitch = 0.65; // Deep sinister announcer tone
-      utterance.volume = 1.0;
+      utterance.volume = this.voiceVolume;
       window.speechSynthesis.speak(utterance);
     } catch (e) {
       // Ignore if speech synth is unavailable

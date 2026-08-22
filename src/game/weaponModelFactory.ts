@@ -276,7 +276,7 @@ export function createWeapon3DModel(weapon: WeaponData, isPackAPunched = false):
     }
 
     case 'raygun': {
-      // Iconic Wonder Weapon Ray Gun
+      // Ray Gun: rounded retro body, exposed energy chamber, and pistol grip.
       const rayBodyMat = new THREE.MeshStandardMaterial({
         color: isPackAPunched ? 0xdc2626 : 0xb91c1c,
         metalness: 0.85,
@@ -290,92 +290,170 @@ export function createWeapon3DModel(weapon: WeaponData, isPackAPunched = false):
         roughness: 0.1,
       });
 
-      // Main crimson retro fuselage
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.18, 0.52), rayBodyMat);
-      body.position.set(0, 0.06, -0.04);
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 0.34, 16), rayBodyMat);
+      body.rotation.x = Math.PI / 2;
+      body.position.set(0, 0.06, 0.08);
       root.add(body);
 
-      // Gold Trim
-      const goldTrim = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.03, 0.54), goldMat);
-      goldTrim.position.set(0, 0.14, -0.04);
-      root.add(goldTrim);
+      const rearHousing = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 10), rayBodyMat);
+      rearHousing.scale.set(1, 0.9, 1.15);
+      rearHousing.position.set(0, 0.06, 0.25);
+      root.add(rearHousing);
 
-      // Cylindrical plasma battery core
-      const battery = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.32, 16), plasmaGlowMat);
+      const sideRail = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.13, 0.32), goldMat);
+      sideRail.position.set(0.14, 0.04, 0.08);
+      sideRail.rotation.z = 0.12;
+      root.add(sideRail);
+
+      const topFin = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.12, 0.22), chromeMat);
+      topFin.position.set(0, 0.21, 0.22);
+      topFin.rotation.x = -0.18;
+      root.add(topFin);
+
+      // Cylindrical plasma chamber with blue separator rings.
+      const battery = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.3, 16), plasmaGlowMat);
       battery.rotation.x = Math.PI / 2;
-      battery.position.set(0, 0.14, -0.08);
+      battery.position.set(0, 0.07, -0.2);
       root.add(battery);
 
-      // Emitter Dish / Rings at muzzle
-      const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.04, 0.06, 16), goldMat);
+      for (let i = 0; i < 3; i++) {
+        const chamberRing = new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.014, 8, 16), chromeMat);
+        chamberRing.position.set(0, 0.07, -0.1 - i * 0.085);
+        root.add(chamberRing);
+      }
+
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.075, 0.24, 14), chromeMat);
+      neck.rotation.x = Math.PI / 2;
+      neck.position.set(0, 0.07, -0.43);
+      root.add(neck);
+
+      // Tapered red emitter and front energy bead.
+      const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.055, 0.12, 16), rayBodyMat);
       dish.rotation.x = Math.PI / 2;
-      dish.position.set(0, 0.06, -0.34);
+      dish.position.set(0, 0.07, -0.58);
       root.add(dish);
 
-      const tipRing = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.015, 8, 16), plasmaGlowMat);
-      tipRing.position.set(0, 0.06, -0.38);
+      const tipRing = new THREE.Mesh(new THREE.TorusGeometry(0.078, 0.014, 8, 16), goldMat);
+      tipRing.position.set(0, 0.07, -0.65);
       root.add(tipRing);
 
-      // Grip
-      const grip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.24, 0.12), goldMat);
-      grip.position.set(0, -0.1, 0.12);
-      grip.rotation.x = -0.35;
+      const muzzlePin = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.13, 10), goldMat);
+      muzzlePin.rotation.x = Math.PI / 2;
+      muzzlePin.position.set(0, 0.07, -0.72);
+      root.add(muzzlePin);
+
+      const grip = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.3, 0.14), woodMat);
+      grip.position.set(0, -0.15, 0.22);
+      grip.rotation.x = -0.32;
       root.add(grip);
+
+      const triggerGuard = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.014, 8, 16, Math.PI), chromeMat);
+      triggerGuard.position.set(0, -0.04, 0.08);
+      triggerGuard.rotation.y = Math.PI / 2;
+      root.add(triggerGuard);
+
+      const rearLoop = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.012, 8, 16, Math.PI), chromeMat);
+      rearLoop.position.set(0, 0.23, 0.3);
+      rearLoop.rotation.x = Math.PI / 2;
+      root.add(rearLoop);
       break;
     }
 
     case 'wunderwaffe': {
-      // Wonder Weapon: Wunderwaffe DG-2
+      // Wunderwaffe DG-2: a heavy receiver with a coiled Tesla barrel.
       const waffeMat = new THREE.MeshStandardMaterial({
-        color: isPackAPunched ? 0x4f46e5 : 0x1e293b,
+        color: isPackAPunched ? 0x4338ca : 0x3f3f46,
         metalness: 0.9,
-        roughness: 0.2,
+        roughness: 0.24,
       });
 
       const teslaMat = new THREE.MeshStandardMaterial({
         color: isPackAPunched ? 0xf472b6 : 0x38bdf8,
         emissive: isPackAPunched ? 0xdb2777 : 0x0284c7,
         emissiveIntensity: 2.8,
+        metalness: 0.35,
+        roughness: 0.16,
       });
 
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, 0.72), waffeMat);
-      body.position.set(0, 0.06, -0.06);
-      root.add(body);
+      const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.28, 0.42), waffeMat);
+      receiver.position.set(0, 0.01, 0.12);
+      receiver.rotation.x = -0.08;
+      root.add(receiver);
 
-      // 3 Vacuum Tesla Tubes
+      const rearCylinder = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.16, 16), chromeMat);
+      rearCylinder.rotation.z = Math.PI / 2;
+      rearCylinder.position.set(-0.12, 0.02, 0.28);
+      root.add(rearCylinder);
+
+      const rearCap = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.06, 16), goldMat);
+      rearCap.rotation.z = Math.PI / 2;
+      rearCap.position.set(-0.21, 0.02, 0.28);
+      root.add(rearCap);
+
+      const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.04, 0.42), chromeMat);
+      topRail.position.set(0, 0.23, 0.02);
+      root.add(topRail);
+
+      const rearSight = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.08, 0.035), chromeMat);
+      rearSight.position.set(0, 0.28, 0.25);
+      root.add(rearSight);
+
+      const sideBlock = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.12, 0.2), darkPolyMat);
+      sideBlock.position.set(0, 0.02, -0.1);
+      root.add(sideBlock);
+
+      const sideMount = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.18, 0.3), chromeMat);
+      sideMount.position.set(0.22, 0.12, 0.04);
+      root.add(sideMount);
+
+      // Three glowing Tesla tubes are mounted along the receiver's right side.
       for (let i = 0; i < 3; i++) {
-        const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.2, 12), teslaMat);
-        tube.position.set(-0.06 + i * 0.06, 0.18, -0.12 + (i % 2) * 0.1);
+        const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.2, 12), teslaMat);
+        tube.position.set(0.27, 0.12, -0.06 + i * 0.1);
         root.add(tube);
+
+        const tubeCap = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.025, 12), chromeMat);
+        tubeCap.position.set(0.27, 0.23, -0.06 + i * 0.1);
+        root.add(tubeCap);
       }
 
-      // Copper Coil along front barrel
-      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.65, 14), waffeMat);
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.72, 14), chromeMat);
       barrel.rotation.x = Math.PI / 2;
-      barrel.position.set(0, 0.06, -0.65);
+      barrel.position.set(0, 0.08, -0.42);
       root.add(barrel);
 
-      for (let c = 0; c < 4; c++) {
-        const coil = new THREE.Mesh(new THREE.TorusGeometry(0.058, 0.016, 8, 16), goldMat);
-        coil.position.set(0, 0.06, -0.45 - c * 0.1);
+      // Closely spaced copper rings give the barrel its unmistakable silhouette.
+      for (let c = 0; c < 8; c++) {
+        const coil = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.014, 8, 16), goldMat);
+        coil.position.set(0, 0.08, -0.14 - c * 0.085);
         root.add(coil);
       }
 
-      // Antenna prongs
-      const prong1 = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.14, 0.02), teslaMat);
-      prong1.position.set(-0.08, 0.12, -0.98);
-      prong1.rotation.z = 0.4;
+      const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.075, 0.1, 14), chromeMat);
+      muzzle.rotation.x = Math.PI / 2;
+      muzzle.position.set(0, 0.08, -0.82);
+      root.add(muzzle);
+
+      // Forked Tesla emitter at the muzzle.
+      const prong1 = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.2, 0.025), teslaMat);
+      prong1.position.set(-0.08, 0.17, -0.88);
+      prong1.rotation.z = 0.42;
       root.add(prong1);
 
-      const prong2 = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.14, 0.02), teslaMat);
-      prong2.position.set(0.08, 0.12, -0.98);
-      prong2.rotation.z = -0.4;
+      const prong2 = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.2, 0.025), teslaMat);
+      prong2.position.set(0.08, 0.17, -0.88);
+      prong2.rotation.z = -0.42;
       root.add(prong2);
 
-      const grip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.24, 0.12), woodMat);
-      grip.position.set(0, -0.1, 0.16);
-      grip.rotation.x = -0.3;
+      const grip = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.3, 0.15), woodMat);
+      grip.position.set(0, -0.14, 0.2);
+      grip.rotation.x = -0.22;
       root.add(grip);
+
+      const triggerGuard = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.012, 6, 12, Math.PI), goldMat);
+      triggerGuard.position.set(0, -0.02, 0.04);
+      triggerGuard.rotation.y = Math.PI / 2;
+      root.add(triggerGuard);
       break;
     }
 

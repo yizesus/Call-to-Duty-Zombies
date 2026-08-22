@@ -31,6 +31,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
   const [interactPrompt, setInteractPrompt] = useState<string | null>(null);
   const [pointNotifications, setPointNotifications] = useState<PointNotification[]>([]);
   const [hitmarker, setHitmarker] = useState<{ active: boolean; isHeadshot: boolean }>({ active: false, isHeadshot: false });
+  const [nukeFlash, setNukeFlash] = useState(false);
   const [activePowerUps, setActivePowerUps] = useState<Record<PowerUpType, number>>({
     insta_kill: 0,
     max_ammo: 0,
@@ -93,6 +94,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
     setTimeout(() => {
       setPointNotifications((prev) => prev.filter((p) => p.id !== id));
     }, 900);
+  }, []);
+
+  const triggerNukeFlash = useCallback(() => {
+    setNukeFlash(true);
+    window.setTimeout(() => setNukeFlash(false), 650);
   }, []);
 
   // Initialize Game on Mount
@@ -301,6 +307,19 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
       }
 
       const intersects = ray.intersectObjects(zombieMeshes, false);
+      const isRaygunShot = player.getCurrentSlot()?.weapon.id === 'raygun';
+      const mapImpact = isRaygunShot
+        ? ray
+            .intersectObjects(scene.children, true)
+            .find((impact) => !meshToZombieMap.has(impact.object) && !player.camera.getObjectById(impact.object.id))
+        : undefined;
+      const raygunImpactPoint = intersects[0]?.point ?? mapImpact?.point;
+      const groundSplashTarget = !intersects.length && raygunImpactPoint
+        ? zombieManager.zombies
+            .map((z) => ({ z, distance: z.mesh.position.distanceTo(raygunImpactPoint) }))
+            .filter((entry) => entry.distance <= 2.75)
+            .sort((a, b) => a.distance - b.distance)[0]?.z
+        : undefined;
       const traceStart = player.muzzleFlashLight.getWorldPosition(new THREE.Vector3());
       const traceEnd = traceStart.clone().add(ray.ray.direction.clone().multiplyScalar(ray.far));
       if (intersects.length > 0) {
@@ -323,25 +342,79 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
         traceMaterial.dispose();
       }, 70);
 
-      if (intersects.length > 0) {
+      if (isRaygunShot && raygunImpactPoint) {
+        soundEngine.playExplosion(false);
+
+        const burst = new THREE.Mesh(
+          new THREE.SphereGeometry(0.16, 12, 8),
+          new THREE.MeshBasicMaterial({
+            color: 0x22d3ee,
+            transparent: true,
+            opacity: 0.9,
+            depthTest: false,
+          })
+        );
+        burst.position.copy(raygunImpactPoint);
+        scene.add(burst);
+        const burstLight = new THREE.PointLight(0x22d3ee, 5, 4);
+        burstLight.position.copy(raygunImpactPoint);
+        scene.add(burstLight);
+        const burstStartedAt = performance.now();
+        const animateBurst = () => {
+          const progress = Math.min(1, (performance.now() - burstStartedAt) / 180);
+          burst.scale.setScalar(1 + progress * 5);
+          (burst.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - progress);
+          burstLight.intensity = 5 * (1 - progress);
+          if (progress < 1) {
+            requestAnimationFrame(animateBurst);
+          } else {
+            scene.remove(burst);
+            scene.remove(burstLight);
+            burst.geometry.dispose();
+            (burst.material as THREE.Material).dispose();
+          }
+        };
+        requestAnimationFrame(animateBurst);
+      }
+
+      if (intersects.length > 0 || groundSplashTarget) {
         const hit = intersects[0];
-        const hitInfo = meshToZombieMap.get(hit.object);
+        const hitInfo = hit ? meshToZombieMap.get(hit.object) : { zombieId: groundSplashTarget!.id, isHead: false };
         if (hitInfo) {
           const slot = player.getCurrentSlot();
           const weapon = slot?.weapon;
           const headshotMult = weapon?.headshotMultiplier ?? 3.5;
           const isWunderwaffe = weapon && weapon.id === 'wunderwaffe';
+          const isRaygun = weapon && weapon.id === 'raygun';
 
           const hitZombie = zombieManager.zombies.find((z) => z.id === hitInfo.zombieId);
           // Check if head mesh directly or hit near head height
           const isUpperHeadHit = hitZombie
-            ? (hitZombie.isDog
-                ? (hit.point.y - hitZombie.mesh.position.y >= 0.7 && hit.point.z - hitZombie.mesh.position.z >= 0.35)
-                : (hit.point.y - hitZombie.mesh.position.y >= 1.85))
+            ? (hit
+                ? (hitZombie.isDog
+                    ? (hit.point.y - hitZombie.mesh.position.y >= 0.7 && hit.point.z - hitZombie.mesh.position.z >= 0.35)
+                    : (hit.point.y - hitZombie.mesh.position.y >= 1.85))
+                : false)
             : false;
           const isHeadshot = hitInfo.isHead || isUpperHeadHit;
 
-          const targets = [{ id: hitInfo.zombieId, isHeadshot, point: hit.point }];
+          const impactPoint = raygunImpactPoint ?? hitZombie?.mesh.position ?? new THREE.Vector3();
+          const targets = [{ id: hitInfo.zombieId, isHeadshot, point: impactPoint }];
+
+          if (isRaygun) {
+            const blastRadius = 2.75;
+            zombieManager.zombies
+              .filter((z) => z.id !== hitInfo.zombieId)
+              .map((z) => ({
+                id: z.id,
+                dist: z.mesh.position.distanceTo(impactPoint),
+                pos: z.mesh.position.clone(),
+              }))
+              .filter((z) => z.dist <= blastRadius)
+              .forEach((z) => {
+                targets.push({ id: z.id, isHeadshot: false, point: z.pos });
+              });
+          }
 
           if (isWunderwaffe) {
             const firstHitZombie = zombieManager.zombies.find((z) => z.id === hitInfo.zombieId);
@@ -366,9 +439,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
           let anyHeadshot = false;
 
           targets.forEach((target) => {
+            const targetDistance = isRaygun ? target.point.distanceTo(impactPoint) : 0;
+            const splashFalloff = isRaygun ? Math.max(0.25, 1 - targetDistance / 3.5) : 1;
             const result = zombieManager.damageZombie(
               target.id,
-              isWunderwaffe ? 99999 : damage,
+              isWunderwaffe ? 99999 : damage * splashFalloff,
               target.isHeadshot,
               target.point,
               isInstantKill || isWunderwaffe,
@@ -898,6 +973,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
           player.refillMaxAmmo();
         } else if (type === 'nuke') {
           const killed = zombieManager.nukeAllZombies();
+          triggerNukeFlash();
           const pts = 400 * (powerUpManager.activeEffects.double_points > 0 ? 2 : 1);
           player.stats.points += pts;
           player.stats.kills += killed;
@@ -930,13 +1006,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
           mb.weaponElevation = 1.65;
         }
 
-        if (mb.weaponRotation === undefined) mb.weaponRotation = 0;
+          if (mb.weaponRotation === undefined) mb.weaponRotation = 0;
 
         if (mb.isSpinning) {
           mb.spinTimer -= delta;
-          // Rapid spin while spinning
-          const spinSpeed = 12.0 + Math.max(0, mb.spinTimer) * 2.5;
-          mb.weaponRotation += spinSpeed * delta;
 
           // Cycle through weapon models rapidly
           if (mb.cycleTimer === undefined) mb.cycleTimer = 0.08;
@@ -983,9 +1056,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
             }
           }
         } else if (mb.readyToTake) {
-          // Smooth majestic rotation while waiting for player
-          mb.weaponRotation += 2.2 * delta;
-
           if (mb.takeTimer !== undefined) {
             mb.takeTimer -= delta;
             if (mb.takeTimer <= 0) {
@@ -1002,7 +1072,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
         if (mb.floatingWeaponGroup) {
           const bob = Math.sin(now * 0.004) * 0.05;
           mb.floatingWeaponGroup.position.set(0, mb.weaponElevation + bob, 0);
-          mb.floatingWeaponGroup.rotation.y = mb.weaponRotation;
+          mb.floatingWeaponGroup.rotation.y = Math.PI / 2;
 
           // Distinct glowing aura light based on weapon rarity
           if (mb.boxLight && mb.currentRollWeapon) {
@@ -1492,6 +1562,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
     // Command: /nuke or nuke
     if (cmd === '/nuke' || cmd === 'nuke') {
       const killed = zombieManager.nukeAllZombies();
+      triggerNukeFlash();
       const pts = 400 * (powerUpManager.activeEffects.double_points > 0 ? 2 : 1);
       player.stats.points += pts;
       player.stats.kills += killed;
@@ -1606,6 +1677,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
           pointNotifications={pointNotifications}
           hitmarker={hitmarker}
           activePowerUps={activePowerUps}
+          nukeFlash={nukeFlash}
           isDogRound={isDogRound}
           powerOn={powerOn}
         />

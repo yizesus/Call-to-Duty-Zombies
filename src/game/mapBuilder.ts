@@ -126,6 +126,16 @@ export function buildZombiesMap(scene: THREE.Scene): MapData {
     roughness: 0.8,
   });
 
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: 0x52525b,
+    roughness: 0.55,
+    metalness: 0.55,
+  });
+  const darkTrimMat = new THREE.MeshStandardMaterial({
+    color: 0x18181b,
+    roughness: 0.8,
+    metalness: 0.35,
+  });
   // Helper to add a wall with a collider
   const addWall = (
     width: number,
@@ -162,6 +172,46 @@ export function buildZombiesMap(scene: THREE.Scene): MapData {
     return mesh;
   };
 
+  const addRoomDetail = (
+    width: number,
+    depth: number,
+    height: number,
+    x: number,
+    y: number,
+    z: number,
+    accent: number
+  ) => {
+    const bandMat = new THREE.MeshStandardMaterial({
+      color: accent,
+      emissive: accent,
+      emissiveIntensity: 0.12,
+      roughness: 0.65,
+      metalness: 0.35,
+    });
+
+    const lowerBand = new THREE.Mesh(new THREE.BoxGeometry(width, 0.16, 0.035), trimMat);
+    lowerBand.position.set(x, y + 0.42, z - depth / 2 - 0.02);
+    scene.add(lowerBand);
+    const upperBand = new THREE.Mesh(new THREE.BoxGeometry(width, 0.1, 0.035), bandMat);
+    upperBand.position.set(x, y + height - 0.55, z - depth / 2 - 0.02);
+    scene.add(upperBand);
+
+    const sideLowerBand = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.16, depth), trimMat);
+    sideLowerBand.position.set(x - width / 2 - 0.02, y + 0.42, z);
+    scene.add(sideLowerBand);
+    const sideUpperBand = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.1, depth), bandMat);
+    sideUpperBand.position.set(x - width / 2 - 0.02, y + height - 0.55, z);
+    scene.add(sideUpperBand);
+
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(width - 0.4, 0.18, 0.28), darkTrimMat);
+    beam.position.set(x, y + height - 0.22, z);
+    scene.add(beam);
+
+    const roomLight = new THREE.PointLight(accent, 0.8, Math.max(width, depth) * 0.7);
+    roomLight.position.set(x, y + height - 0.7, z);
+    scene.add(roomLight);
+  };
+
   // ==========================================
   // 1. SPAWN ROOM (Ground Floor Bunker, 22x22, height: 4.5)
   // ==========================================
@@ -171,6 +221,7 @@ export function buildZombiesMap(scene: THREE.Scene): MapData {
   spawnCeil.rotation.x = Math.PI / 2;
   spawnCeil.position.set(0, 4.5, 0);
   scene.add(spawnCeil);
+  addRoomDetail(23, 23, 4.5, 0, 0, 0, 0xf59e0b);
 
   // South Wall (Behind player spawn, with gap for stairs)
   addWall(14.25, 4.5, 0.8, -4.875, 2.25, -12); // Left of stairs
@@ -201,6 +252,7 @@ export function buildZombiesMap(scene: THREE.Scene): MapData {
   courtyardFloorTex.repeat.set(12, 12);
   const courtyardMat = new THREE.MeshStandardMaterial({ map: courtyardFloorTex, roughness: 0.95 });
   addFloor(36, 32, 0, 0, 28, courtyardMat);
+  addRoomDetail(35, 31, 6, 0, 0, 28, 0x38bdf8);
 
   // Courtyard Outer Walls (Ruined stone & barbed wire)
   addWall(16, 6, 1.2, -10, 3, 44); // Far North wall (left of window)
@@ -281,6 +333,7 @@ export function buildZombiesMap(scene: THREE.Scene): MapData {
   labCeil.rotation.x = Math.PI / 2;
   labCeil.position.set(-27, 4.8, 30);
   scene.add(labCeil);
+  addRoomDetail(17, 27, 4.8, -27, 0, 30, 0xef4444);
 
   // Lab Outer Walls
   addWall(7, 4.8, 0.8, -32.5, 2.4, 44); // North Lab Wall (left)

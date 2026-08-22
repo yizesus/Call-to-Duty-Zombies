@@ -288,11 +288,9 @@ export class PlayerController {
     this.slideTimer = this.slideTotalDuration;
     this.slideCooldown = 0.45;
     
-    // Calculate forward movement vector from camera yaw
-    const forward = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(0, this.yaw, 0, 'YXZ')).normalize();
     const hasStaminUp = this.ownedPerks.has('staminup');
     const slideSpeed = 13.6 * (hasStaminUp ? 1.15 : 1.0);
-    this.slideVelocity.copy(forward).multiplyScalar(slideSpeed);
+    this.slideVelocity.copy(this.getOmniMovementDirection()).multiplyScalar(slideSpeed);
     
     soundEngine.playSlide();
   }
@@ -305,18 +303,32 @@ export class PlayerController {
     this.slideCooldown = 0.6;
     this.hasDiveLanded = false;
 
-    // Forward arc jump impulse
-    const forward = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(0, this.yaw, 0, 'YXZ')).normalize();
     const hasStaminUp = this.ownedPerks.has('staminup');
     const diveHorizontalSpeed = 14.8 * (hasStaminUp ? 1.15 : 1.0);
 
-    this.diveVelocity.copy(forward).multiplyScalar(diveHorizontalSpeed);
+    this.diveVelocity.copy(this.getOmniMovementDirection()).multiplyScalar(diveHorizontalSpeed);
     this.velocity.x = this.diveVelocity.x;
     this.velocity.z = this.diveVelocity.z;
     this.velocity.y = 4.2; // Upward leap into air
     this.isGrounded = false;
 
     soundEngine.playDolphinDive();
+  }
+
+  private getOmniMovementDirection(): THREE.Vector3 {
+    const localX = (this.keys['KeyD'] || this.keys['d'] || this.keys['D'] || this.keys['ArrowRight'] ? 1 : 0)
+      - (this.keys['KeyA'] || this.keys['a'] || this.keys['A'] || this.keys['ArrowLeft'] ? 1 : 0);
+    const localZ = (this.keys['KeyS'] || this.keys['s'] || this.keys['S'] || this.keys['ArrowDown'] ? 1 : 0)
+      - (this.keys['KeyW'] || this.keys['w'] || this.keys['W'] || this.keys['ArrowUp'] ? 1 : 0);
+    const direction = new THREE.Vector3(localX, 0, localZ);
+
+    if (direction.lengthSq() === 0) {
+      direction.set(0, 0, -1);
+    } else {
+      direction.normalize();
+    }
+
+    return direction.applyEuler(new THREE.Euler(0, this.yaw, 0, 'YXZ')).normalize();
   }
 
   public getCurrentSlot(): WeaponSlot {
@@ -335,7 +347,8 @@ export class PlayerController {
     const isPap = slot.isPackAPunched;
 
     const root = createWeapon3DModel(w, isPap);
-    root.scale.set(0.85, 0.85, 0.85);
+    const viewModelScale = w.id === 'wunderwaffe' ? 0.52 : w.id === 'raygun' ? 0.42 : 0.85;
+    root.scale.set(viewModelScale, viewModelScale, viewModelScale);
 
     // Default resting position (lower right of camera)
     root.position.set(0.24, -0.22, -0.45);
@@ -551,13 +564,7 @@ export class PlayerController {
   private handleDowned() {
     this.stats.downs++;
     if (this.isDrinkingPerk) {
-      this.isDrinkingPerk = false;
-      this.stats.isDrinkingPerk = false;
-      this.currentDrinkingPerkId = null;
-      this.perkBottleMeshGroup.visible = false;
-      if (this.weaponMeshGroup.children[0]) {
-        this.weaponMeshGroup.children[0].visible = true;
-      }
+      this.finishPerkDrink();
     }
     if (this.ownedPerks.has('quickrevive')) {
       // Solo Quick Revive Trigger
@@ -568,6 +575,21 @@ export class PlayerController {
     } else {
       this.stats.isDowned = true;
       soundEngine.stopHeartbeat();
+    }
+  }
+
+  private finishPerkDrink() {
+    this.isDrinkingPerk = false;
+    this.stats.isDrinkingPerk = false;
+    this.perkDrinkTimer = 0;
+    this.currentDrinkingPerkId = null;
+    this.perkAppliedDuringDrink = false;
+    this.perkGulpAudioTriggers = [];
+    this.perkBottleMeshGroup.visible = false;
+    this.perkBottleMeshGroup.position.set(0, -1, 0);
+    this.perkBottleMeshGroup.rotation.set(0, 0, 0);
+    if (this.weaponMeshGroup.children[0]) {
+      this.weaponMeshGroup.children[0].visible = true;
     }
   }
 
@@ -639,8 +661,9 @@ export class PlayerController {
     }
 
     // Stamina Regeneration & Sprint
-    if (isSprintKey && isMoving && this.stance === 'stand' && this.stanceCooldown <= 0 && (this.stats.stamina > 10 || hasStaminUp)) {
+    if (isSprintKey && isMoving && !this.isRightMouseDown && this.stance === 'stand' && this.stanceCooldown <= 0 && (this.stats.stamina > 10 || hasStaminUp)) {
       this.stats.isSprinting = true;
+      this.stats.isAiming = false;
       if (!hasStaminUp) {
         this.stats.stamina = Math.max(0, this.stats.stamina - delta * 25);
       }
@@ -932,8 +955,8 @@ export class PlayerController {
         const tilt = Math.sin(chugEase * Math.PI * 0.5);
         const gulpPulse = Math.sin((t - 0.32) * 20) * 0.008;
 
-        bottle.position.set(0.04 - tilt * 0.03, -0.10 + tilt * 0.05 + gulpPulse, -0.30 + tilt * 0.10);
-        bottle.rotation.set(-tilt * 1.55, 0, gulpPulse * 2.5);
+        bottle.position.set(0.04 + tilt * 0.03, -0.10 + tilt * 0.05 + gulpPulse, -0.30 + tilt * 0.10);
+        bottle.rotation.set(tilt * 1.55, 0, gulpPulse * 2.5);
 
         // Subtle head tilt / chug nodding
         this.recoilPitch = Math.sin((t - 0.32) * 20) * 0.003;
@@ -946,19 +969,18 @@ export class PlayerController {
       }
 
       if (this.perkDrinkTimer <= 0) {
-        this.isDrinkingPerk = false;
-        this.stats.isDrinkingPerk = false;
-        this.currentDrinkingPerkId = null;
-        this.perkBottleMeshGroup.visible = false;
+        this.finishPerkDrink();
       }
     }
 
     // Weapon ViewModel Bobbing & Positioning
     if (this.weaponMeshGroup.children[0]) {
       const weaponModel = this.weaponMeshGroup.children[0] as THREE.Group;
+      const isWunderwaffe = this.getCurrentSlot()?.weapon.id === 'wunderwaffe';
+      const isRaygun = this.getCurrentSlot()?.weapon.id === 'raygun';
       let restingX = this.stats.isAiming ? 0.0 : 0.24;
-      let restingY = this.stats.isAiming ? -0.15 : -0.22;
-      let restingZ = this.stats.isAiming ? -0.32 : -0.45;
+      let restingY = this.stats.isAiming ? (isWunderwaffe ? -0.2 : isRaygun ? -0.32 : -0.15) : -0.22;
+      let restingZ = this.stats.isAiming ? (isWunderwaffe ? -0.58 : isRaygun ? -0.62 : -0.32) : -0.45;
 
       let targetRotX = 0;
       let targetRotZ = 0;
@@ -1078,7 +1100,7 @@ export class PlayerController {
 
     // Continuous Fire for Automatic weapons
     const slot = this.getCurrentSlot();
-    if (slot && this.isMouseDown && slot.weapon.isAutomatic && !this.stats.isReloading && !this.stats.isSprinting && !this.stats.isKnifing && !this.isDrinkingPerk) {
+    if (slot && this.isMouseDown && slot.weapon.isAutomatic && !this.stats.isReloading && !this.stats.isKnifing && !this.isDrinkingPerk) {
       this.shoot(onShootBullet, isInstantKillActive);
     }
 
@@ -1111,7 +1133,7 @@ export class PlayerController {
     isInstantKillActive: boolean
   ) {
     const slot = this.getCurrentSlot();
-    if (!slot || this.fireCooldown > 0 || this.stats.isReloading || this.stats.isSprinting || this.stats.isKnifing || this.isDrinkingPerk) return;
+    if (!slot || this.fireCooldown > 0 || this.stats.isReloading || this.stats.isKnifing || this.isDrinkingPerk) return;
 
     if (slot.currentMag <= 0) {
       soundEngine.playDryFire();
@@ -1151,7 +1173,10 @@ export class PlayerController {
     const totalDamage = hasDoubleTap ? baseDamage * 2 : baseDamage;
 
     for (let p = 0; p < pelletCount; p++) {
-      const spread = this.stats.isAiming ? slot.weapon.spread * 0.4 : slot.weapon.spread;
+      const horizontalSpeed = Math.hypot(this.velocity.x, this.velocity.z);
+      const movementAmount = Math.min(1, horizontalSpeed / this.sprintSpeed);
+      const movementSpread = 1 + movementAmount * (this.stats.isAiming ? 0.75 : 1.5);
+      const spread = slot.weapon.spread * movementSpread * (this.stats.isAiming ? 0.4 : 1);
       const spreadX = (Math.random() - 0.5) * spread;
       const spreadY = (Math.random() - 0.5) * spread;
 
