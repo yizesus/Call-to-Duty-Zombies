@@ -161,6 +161,8 @@ export class PlayerController {
     this.velocity.set(0, 0, 0);
     this.yaw = 0;
     this.pitch = 0;
+    this.recoilPitch = 0;
+    this.recoilYaw = 0;
     this.stance = 'stand';
     this.currentStanceOffset = 0;
     this.stanceCooldown = 0;
@@ -1126,8 +1128,12 @@ export class PlayerController {
     this.fireCooldown = fireInterval;
 
     // Recoil kickback
-    this.recoilPitch = Math.min(0.06, this.recoilPitch + 0.015);
-    this.recoilYaw = (Math.random() - 0.5) * 0.01;
+    const recoilMultiplier = this.stats.isAiming ? 0.45 : 1.0;
+    this.recoilPitch = Math.min(0.12, this.recoilPitch + 0.028 * recoilMultiplier);
+    this.recoilYaw = Math.max(
+      -0.025,
+      Math.min(0.025, this.recoilYaw + (Math.random() - 0.5) * 0.018 * recoilMultiplier)
+    );
 
     // Muzzle Flash
     this.muzzleFlashLight.intensity = 2.5;

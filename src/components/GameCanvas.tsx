@@ -282,7 +282,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
     // 5. Handle Bullet Shot Callback
     function handleBulletShot(ray: THREE.Raycaster, damage: number, isInstantKill: boolean) {
       if (!engineRef.current) return;
-      const { zombieManager, player } = engineRef.current;
+      const { zombieManager, player, scene } = engineRef.current;
 
       // Raycast against zombie meshes
       const zombieMeshes: THREE.Object3D[] = [];
@@ -301,6 +301,28 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
       }
 
       const intersects = ray.intersectObjects(zombieMeshes, false);
+      const traceStart = player.muzzleFlashLight.getWorldPosition(new THREE.Vector3());
+      const traceEnd = traceStart.clone().add(ray.ray.direction.clone().multiplyScalar(ray.far));
+      if (intersects.length > 0) {
+        const hitDistance = ray.ray.origin.distanceTo(intersects[0].point);
+        traceEnd.copy(traceStart).add(ray.ray.direction.clone().multiplyScalar(hitDistance));
+      }
+
+      const traceGeometry = new THREE.BufferGeometry().setFromPoints([traceStart, traceEnd]);
+      const traceMaterial = new THREE.LineBasicMaterial({
+        color: 0xfef08a,
+        transparent: true,
+        opacity: 0.8,
+        depthTest: false,
+      });
+      const trace = new THREE.Line(traceGeometry, traceMaterial);
+      scene.add(trace);
+      window.setTimeout(() => {
+        scene.remove(trace);
+        traceGeometry.dispose();
+        traceMaterial.dispose();
+      }, 70);
+
       if (intersects.length > 0) {
         const hit = intersects[0];
         const hitInfo = meshToZombieMap.get(hit.object);
@@ -1303,6 +1325,20 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
       if (door.isUnlocked) {
         door.isUnlocked = false;
         door.mesh.position.sub(new THREE.Vector3(door.openOffset.x, door.openOffset.y, door.openOffset.z));
+      }
+
+      const hasCollider = mapData.colliders.some(
+        (collider) =>
+          Math.abs(collider.min.x - door.boundingBox.minX) < 0.1 &&
+          Math.abs(collider.min.z - door.boundingBox.minZ) < 0.1
+      );
+      if (!hasCollider) {
+        mapData.colliders.push(
+          new THREE.Box3(
+            new THREE.Vector3(door.boundingBox.minX, door.boundingBox.minY, door.boundingBox.minZ),
+            new THREE.Vector3(door.boundingBox.maxX, door.boundingBox.maxY, door.boundingBox.maxZ)
+          )
+        );
       }
     });
     mapData.barriers.forEach((barrier) => {

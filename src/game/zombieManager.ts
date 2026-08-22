@@ -20,14 +20,17 @@ export class ZombieManager {
   private bloodParticles: THREE.Points | null = null;
   private bloodPositions: Float32Array;
   private bloodVelocities: Float32Array;
+  private bloodLifetimes: Float32Array;
   private bloodCount = 500;
   private bloodIndex = 0;
+  private bloodLifetime = 5;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
     // Initialize blood particle system
     this.bloodPositions = new Float32Array(this.bloodCount * 3);
     this.bloodVelocities = new Float32Array(this.bloodCount * 3);
+    this.bloodLifetimes = new Float32Array(this.bloodCount);
 
     const bloodGeo = new THREE.BufferGeometry();
     bloodGeo.setAttribute('position', new THREE.BufferAttribute(this.bloodPositions, 3));
@@ -44,8 +47,21 @@ export class ZombieManager {
 
   public startNewGame() {
     this.clearZombies();
+    this.clearBloodParticles();
     this.currentRound = 1;
     this.setupRound(1);
+  }
+
+  private clearBloodParticles() {
+    this.bloodPositions.fill(0);
+    this.bloodVelocities.fill(0);
+    this.bloodLifetimes.fill(0);
+    this.bloodIndex = 0;
+
+    if (this.bloodParticles) {
+      const position = this.bloodParticles.geometry.getAttribute('position') as THREE.BufferAttribute;
+      position.needsUpdate = true;
+    }
   }
 
   public skipRound(targetRound?: number): number {
@@ -78,6 +94,11 @@ export class ZombieManager {
     } else {
       return Math.floor(950 * Math.pow(1.1, round - 9));
     }
+  }
+
+  private getZombieAttackCooldown(): number {
+    const fiveRoundSteps = Math.floor((this.currentRound - 1) / 5);
+    return Math.max(0.9, 1.8 - fiveRoundSteps * 0.15);
   }
 
   public spawnZombie(spawnPos: THREE.Vector3, isDog = false, targetBarrierId?: number) {
@@ -177,6 +198,9 @@ export class ZombieManager {
       isCrawler: false,
       isAttacking: false,
       attackCooldown: 0,
+      attackWindupTimer: 0,
+      attackPending: false,
+      attackAnimationTimer: 0,
       walkCycle: Math.random() * 10,
       position: { x: spawnPos.x, y: 0, z: spawnPos.z },
       targetBarrierId,
@@ -197,6 +221,7 @@ export class ZombieManager {
       this.bloodVelocities[idx * 3] = (Math.random() - 0.5) * 4;
       this.bloodVelocities[idx * 3 + 1] = Math.random() * 4 + 1;
       this.bloodVelocities[idx * 3 + 2] = (Math.random() - 0.5) * 4;
+      this.bloodLifetimes[idx] = this.bloodLifetime;
     }
     this.bloodIndex = (this.bloodIndex + count) % this.bloodCount;
   }
@@ -366,7 +391,20 @@ export class ZombieManager {
     if (this.bloodParticles) {
       const posAttr = this.bloodParticles.geometry.attributes.position as THREE.BufferAttribute;
       for (let i = 0; i < this.bloodCount; i++) {
-        if (this.bloodPositions[i * 3 + 1] > 0.05) {
+        if (this.bloodLifetimes[i] > 0) {
+          this.bloodLifetimes[i] = Math.max(0, this.bloodLifetimes[i] - delta);
+          if (this.bloodLifetimes[i] <= 0) {
+            this.bloodPositions[i * 3] = 0;
+            this.bloodPositions[i * 3 + 1] = 0;
+            this.bloodPositions[i * 3 + 2] = 0;
+            this.bloodVelocities[i * 3] = 0;
+            this.bloodVelocities[i * 3 + 1] = 0;
+            this.bloodVelocities[i * 3 + 2] = 0;
+            continue;
+          }
+        }
+
+        if (this.bloodLifetimes[i] > 0 && this.bloodPositions[i * 3 + 1] > 0.05) {
           this.bloodVelocities[i * 3 + 1] -= 9.8 * delta; // Gravity
           this.bloodPositions[i * 3] += this.bloodVelocities[i * 3] * delta;
           this.bloodPositions[i * 3 + 1] += this.bloodVelocities[i * 3 + 1] * delta;
@@ -382,6 +420,9 @@ export class ZombieManager {
       const zMesh = z.mesh;
 
       z.attackCooldown -= delta;
+      z.attackWindupTimer = Math.max(0, z.attackWindupTimer - delta);
+      z.attackAnimationTimer = Math.max(0, z.attackAnimationTimer - delta);
+      z.isAttacking = z.attackAnimationTimer > 0;
       z.walkCycle += delta * (z.speed * 1.5);
 
       // Check if zombie is tearing down a barrier plank
@@ -420,6 +461,8 @@ export class ZombieManager {
           }
           soundEngine.playBarrierRepair();
           z.attackCooldown = 1.4;
+          z.attackAnimationTimer = 0.45;
+          z.isAttacking = true;
         }
       } else {
         // Navigate towards player or waypoint
@@ -485,13 +528,27 @@ export class ZombieManager {
 
           // Attack player if within 3D swipe range (1.8 units to account for height differences slightly)
           if (realDistToPlayer < 1.8 && !isTargetingBarrier) {
-            if (z.attackCooldown <= 0) {
+            if (z.attackCooldown <= 0 && z.attackWindupTimer <= 0) {
+              z.attackWindupTimer = 0.45;
+              z.attackPending = true;
+              z.attackAnimationTimer = 0.65;
+              z.attackCooldown = this.getZombieAttackCooldown();
+              z.isAttacking = true;
+            }
+
+            if (z.attackWindupTimer <= 0 && z.attackPending) {
               soundEngine.playZombieAttack();
               const damage = z.isDog ? 60 : 50; // 2 hits without Juggernog = 100 dmg
               onZombieAttackPlayer(damage);
-              z.attackCooldown = 1.2;
+              z.attackPending = false;
+              z.isAttacking = false;
             }
           } else {
+            if (z.attackPending && z.attackWindupTimer <= 0) {
+              z.attackPending = false;
+              z.isAttacking = false;
+            }
+
             // Move forward with wall collision
             const zRadius = z.isDog ? 0.35 : 0.38;
             const moveX = dirToWaypoint.x * z.speed * delta;
@@ -512,8 +569,10 @@ export class ZombieManager {
             legR.rotation.x = -Math.sin(z.walkCycle) * 0.6;
           }
           if (armL && armR) {
-            armL.rotation.x = -Math.PI / 3 + Math.sin(z.walkCycle) * 0.2;
-            armR.rotation.x = -Math.PI / 3 - Math.sin(z.walkCycle) * 0.2;
+            const attackProgress = z.attackAnimationTimer > 0 ? 1 - z.attackAnimationTimer / 0.65 : 0;
+            const attackSwing = z.attackAnimationTimer > 0 ? Math.sin(attackProgress * Math.PI) * 1.15 : 0;
+            armL.rotation.x = -Math.PI / 3 + Math.sin(z.walkCycle) * 0.2 - attackSwing;
+            armR.rotation.x = -Math.PI / 3 - Math.sin(z.walkCycle) * 0.2 - attackSwing;
           }
         }
       }

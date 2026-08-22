@@ -108,6 +108,9 @@ export interface ZombieInstance {
   isCrawler: boolean;
   isAttacking: boolean;
   attackCooldown: number;
+  attackWindupTimer: number;
+  attackPending: boolean;
+  attackAnimationTimer: number;
   walkCycle: number;
   position: { x: number; y: number; z: number };
   targetBarrierId?: number;
