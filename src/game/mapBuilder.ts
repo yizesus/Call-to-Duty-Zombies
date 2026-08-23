@@ -566,17 +566,81 @@ export function buildZombiesMap(scene: THREE.Scene): MapData {
   powerGroup.position.set(-27, 2.0, 16.6); // Mounted on Lab South wall
   
   const boxMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(1.2, 1.4, 0.3),
-    new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.8, roughness: 0.3 })
+    new THREE.BoxGeometry(2.7, 3.7, 0.38),
+    new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.75, roughness: 0.65 })
   );
+  boxMesh.position.z = 0.05;
   powerGroup.add(boxMesh);
+
+  const plateMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(2.35, 2.95, 0.08),
+    new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.9, roughness: 0.45 })
+  );
+  plateMesh.position.set(0, 0.15, 0.27);
+  powerGroup.add(plateMesh);
+
+  const gaugeFaceMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.8 });
+  const gaugeFrameMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.85, roughness: 0.3 });
+  const needleMat = new THREE.MeshStandardMaterial({ color: 0x7f1d1d, emissive: 0x450a0a, emissiveIntensity: 0.3 });
+  for (let i = 0; i < 3; i++) {
+    const gaugeFrame = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.1, 20), gaugeFrameMat);
+    gaugeFrame.rotation.x = Math.PI / 2;
+    gaugeFrame.position.set(-0.78 + i * 0.78, 1.18, 0.34);
+    powerGroup.add(gaugeFrame);
+
+    const gaugeFace = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.105, 20), gaugeFaceMat);
+    gaugeFace.rotation.x = Math.PI / 2;
+    gaugeFace.position.set(-0.78 + i * 0.78, 1.18, 0.4);
+    powerGroup.add(gaugeFace);
+
+    const needle = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.25, 0.025), needleMat);
+    needle.position.set(-0.78 + i * 0.78, 1.18, 0.47);
+    needle.rotation.z = -0.45 + i * 0.18;
+    powerGroup.add(needle);
+  }
 
   const leverGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.8);
   const leverMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, metalness: 0.5, roughness: 0.4 });
   const leverMesh = new THREE.Mesh(leverGeo, leverMat);
-  leverMesh.position.set(0, 0, 0.2);
+  leverMesh.position.set(0, 0.18, 0.42);
   leverMesh.rotation.z = Math.PI / 4; // Down initially
   powerGroup.add(leverMesh);
+
+  const gripMesh = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 8), leverMat);
+  gripMesh.position.set(0, -0.1, 0.42);
+  powerGroup.add(gripMesh);
+
+  const hingeMesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.13, 0.13, 0.14, 12),
+    new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.9, roughness: 0.2 })
+  );
+  hingeMesh.rotation.z = Math.PI / 2;
+  hingeMesh.position.set(0, 0.46, 0.42);
+  powerGroup.add(hingeMesh);
+
+  const breakerPanel = new THREE.Mesh(
+    new THREE.BoxGeometry(2.0, 1.05, 0.08),
+    new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.8, roughness: 0.4 })
+  );
+  breakerPanel.position.set(0, -0.92, 0.31);
+  powerGroup.add(breakerPanel);
+  for (let i = 0; i < 3; i++) {
+    const breaker = new THREE.Mesh(
+      new THREE.BoxGeometry(0.12, 0.58, 0.07),
+      new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.8, roughness: 0.3 })
+    );
+    breaker.position.set(-0.62 + i * 0.62, -0.92, 0.4);
+    breaker.rotation.z = Math.PI / 10;
+    powerGroup.add(breaker);
+  }
+
+  const statusLight = new THREE.Mesh(
+    new THREE.SphereGeometry(0.07, 10, 8),
+    new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x991b1b, emissiveIntensity: 1.5 })
+  );
+  statusLight.name = 'powerStatusLight';
+  statusLight.position.set(0.34, 0.43, 0.28);
+  powerGroup.add(statusLight);
 
   scene.add(powerGroup);
 

@@ -116,6 +116,21 @@ export const HUD: React.FC<HUDProps> = ({
         )}
       </AnimatePresence>
 
+      {stats.isDowned && (stats.downedTimer ?? 0) > 0 && (
+        <div
+          className="absolute inset-0 z-40 flex items-center justify-center bg-zinc-500/65"
+          style={{ backdropFilter: 'grayscale(1)' }}
+        >
+          <div className="text-center font-mono">
+            <div className="text-3xl font-black tracking-[0.25em] text-white">DOWNED</div>
+            <div className="mt-3 text-6xl font-bold text-white">
+              {Math.ceil(stats.downedTimer ?? 0)}
+            </div>
+            <div className="mt-2 text-xs tracking-[0.3em] text-zinc-200">QUICK REVIVE // RECOVERING</div>
+          </div>
+        </div>
+      )}
+
       {/* 1. Blood Screen Overlay (Low Health Damage Vignette) */}
       <div
         className="absolute inset-0 transition-opacity duration-300 pointer-events-none z-10"

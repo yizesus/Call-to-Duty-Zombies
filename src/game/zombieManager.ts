@@ -2,6 +2,24 @@ import * as THREE from 'three';
 import { BarrierInstance, ZombieInstance, DoorInstance } from '../types';
 import { soundEngine } from '../audio/SoundEngine';
 
+interface RagdollPart {
+  mesh: THREE.Object3D;
+  materials: THREE.Material[];
+  velocity: THREE.Vector3;
+  angularVelocity: THREE.Vector3;
+}
+
+interface Ragdoll {
+  group: THREE.Group;
+  parts: RagdollPart[];
+  elapsed: number;
+}
+
+interface ElectricArc {
+  group: THREE.Group;
+  elapsed: number;
+}
+
 export class ZombieManager {
   private scene: THREE.Scene;
   public zombies: ZombieInstance[] = [];
@@ -24,6 +42,9 @@ export class ZombieManager {
   private bloodCount = 500;
   private bloodIndex = 0;
   private bloodLifetime = 5;
+  private lightningEffects: Array<{ group: THREE.Group; light: THREE.PointLight; elapsed: number }> = [];
+  private electricArcs: ElectricArc[] = [];
+  private ragdolls: Ragdoll[] = [];
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -250,6 +271,198 @@ export class ZombieManager {
     return floorY;
   }
 
+  private getRandomHellhoundSpawn(
+    doors: DoorInstance[],
+    colliders: THREE.Box3[]
+  ): THREE.Vector3 {
+    const regions = [
+      { minX: -10, maxX: 10, minZ: -10, maxZ: 10, y: 0 },
+    ];
+    if (doors.find(d => d.id === 1)?.isUnlocked) {
+      regions.push({ minX: -14, maxX: 14, minZ: 15, maxZ: 41, y: 0 });
+    }
+    if (doors.find(d => d.id === 2)?.isUnlocked) {
+      regions.push({ minX: -16, maxX: 1, minZ: -26, maxZ: -14, y: 4.5 });
+    }
+    if (doors.find(d => d.id === 3)?.isUnlocked) {
+      regions.push({ minX: -34, maxX: -20, minZ: 18, maxZ: 42, y: 0 });
+    }
+
+    for (let attempt = 0; attempt < 24; attempt++) {
+      const region = regions[Math.floor(Math.random() * regions.length)];
+      const spawn = new THREE.Vector3(
+        region.minX + Math.random() * (region.maxX - region.minX),
+        region.y,
+        region.minZ + Math.random() * (region.maxZ - region.minZ)
+      );
+      const blocked = colliders.some(box =>
+        spawn.x > box.min.x - 0.6 &&
+        spawn.x < box.max.x + 0.6 &&
+        spawn.z > box.min.z - 0.6 &&
+        spawn.z < box.max.z + 0.6 &&
+        spawn.y + 2.4 > box.min.y &&
+        spawn.y < box.max.y
+      );
+      if (!blocked) return spawn;
+    }
+
+    return new THREE.Vector3(0, 0, 0);
+  }
+
+  private createHellhoundSpawnEffect(position: THREE.Vector3) {
+    const group = new THREE.Group();
+    const points: THREE.Vector3[] = [];
+    for (let i = 0; i <= 5; i++) {
+      points.push(new THREE.Vector3(
+        (Math.random() - 0.5) * 0.8,
+        i * 0.8,
+        (Math.random() - 0.5) * 0.8
+      ));
+    }
+    const bolt = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(points),
+      new THREE.LineBasicMaterial({ color: 0xdbeafe, transparent: true, opacity: 1 })
+    );
+    group.add(bolt);
+    group.position.copy(position);
+    this.scene.add(group);
+
+    const light = new THREE.PointLight(0xbfdbfe, 18, 10);
+    light.position.copy(position);
+    light.position.y += 2;
+    this.scene.add(light);
+    this.lightningEffects.push({ group, light, elapsed: 0 });
+    soundEngine.playHellhoundSpawn();
+  }
+
+  public createElectricArc(start: THREE.Vector3, end: THREE.Vector3, heightOffset = 1.1) {
+    const group = new THREE.Group();
+    const points: THREE.Vector3[] = [];
+    const arcStart = start.clone();
+    const arcEnd = end.clone();
+    arcStart.y += heightOffset;
+    arcEnd.y += heightOffset;
+    const segmentCount = 7;
+
+    for (let i = 0; i <= segmentCount; i++) {
+      const point = arcStart.clone().lerp(arcEnd, i / segmentCount);
+      if (i > 0 && i < segmentCount) {
+        point.x += (Math.random() - 0.5) * 0.7;
+        point.y += (Math.random() - 0.5) * 0.7;
+        point.z += (Math.random() - 0.5) * 0.7;
+      }
+      points.push(point.clone().sub(arcStart));
+    }
+
+    const bolt = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(points),
+      new THREE.LineBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 1 })
+    );
+    group.add(bolt);
+    group.position.copy(arcStart);
+    this.scene.add(group);
+
+    if (this.electricArcs.length >= 12) {
+      const oldest = this.electricArcs.shift();
+      if (oldest) {
+        this.scene.remove(oldest.group);
+        const oldBolt = oldest.group.children[0] as THREE.Line;
+        oldBolt.geometry.dispose();
+        (oldBolt.material as THREE.Material).dispose();
+      }
+    }
+    this.electricArcs.push({ group, elapsed: 0 });
+  }
+
+  private createRagdoll(zombie: ZombieInstance) {
+    const group = new THREE.Group();
+    group.position.copy(zombie.mesh.position);
+    const parts: RagdollPart[] = [];
+    const impulse = new THREE.Vector3((Math.random() - 0.5) * 2.4, 2.2 + Math.random() * 1.6, (Math.random() - 0.5) * 2.4);
+
+    while (zombie.mesh.children.length > 0) {
+      const mesh = zombie.mesh.children[0];
+      zombie.mesh.remove(mesh);
+      group.add(mesh);
+      const materials: THREE.Material[] = [];
+      mesh.traverse((child) => {
+        if (!(child as THREE.Mesh).isMesh) return;
+        const material = (child as THREE.Mesh).material;
+        const meshMaterials = Array.isArray(material) ? material : [material];
+        meshMaterials.forEach((entry) => {
+          entry.transparent = true;
+          entry.opacity = 1;
+          entry.depthWrite = false;
+          entry.needsUpdate = true;
+          materials.push(entry);
+        });
+      });
+      parts.push({
+        mesh,
+        materials,
+        velocity: impulse.clone().multiplyScalar(0.7 + Math.random() * 0.6),
+        angularVelocity: new THREE.Vector3(
+          (Math.random() - 0.5) * 8,
+          (Math.random() - 0.5) * 8,
+          (Math.random() - 0.5) * 8
+        ),
+      });
+    }
+
+    this.scene.add(group);
+    if (this.ragdolls.length >= 12) {
+      const oldest = this.ragdolls.shift();
+      if (oldest) this.disposeRagdoll(oldest);
+    }
+    this.ragdolls.push({ group, parts, elapsed: 0 });
+  }
+
+  private disposeRagdoll(ragdoll: Ragdoll) {
+    this.scene.remove(ragdoll.group);
+    ragdoll.parts.forEach((part) => {
+      part.mesh.traverse((child) => {
+        if ((child as THREE.Mesh).isMesh) (child as THREE.Mesh).geometry.dispose();
+      });
+      part.materials.forEach((material) => material.dispose());
+    });
+  }
+
+  private updateRagdolls(delta: number) {
+    for (let i = this.ragdolls.length - 1; i >= 0; i--) {
+      const ragdoll = this.ragdolls[i];
+      ragdoll.elapsed += delta;
+      const floorY = this.getFloorY(ragdoll.group.position.x, ragdoll.group.position.z);
+      const fadeOpacity = Math.max(0, 1 - ragdoll.elapsed / 4.5);
+
+      for (const part of ragdoll.parts) {
+        part.materials.forEach((material) => {
+          material.opacity = fadeOpacity;
+        });
+        part.velocity.y -= 14 * delta;
+        part.velocity.multiplyScalar(Math.max(0, 1 - delta * 0.8));
+        part.mesh.position.addScaledVector(part.velocity, delta);
+        part.mesh.rotation.x += part.angularVelocity.x * delta;
+        part.mesh.rotation.y += part.angularVelocity.y * delta;
+        part.mesh.rotation.z += part.angularVelocity.z * delta;
+        part.angularVelocity.multiplyScalar(Math.max(0, 1 - delta * 2.5));
+
+        const lowestPoint = ragdoll.group.position.y + part.mesh.position.y - 0.45;
+        if (lowestPoint < floorY) {
+          part.mesh.position.y += floorY - lowestPoint;
+          part.velocity.y = Math.abs(part.velocity.y) * 0.25;
+          part.velocity.x *= 0.72;
+          part.velocity.z *= 0.72;
+          part.angularVelocity.multiplyScalar(0.7);
+        }
+      }
+
+      if (ragdoll.elapsed >= 5) {
+        this.disposeRagdoll(ragdoll);
+        this.ragdolls.splice(i, 1);
+      }
+    }
+  }
+
   private moveWithWallCollision(
     mesh: THREE.Object3D,
     deltaX: number,
@@ -325,25 +538,30 @@ export class ZombieManager {
         const playerZone = this.getZone(playerPos);
         
         const door1 = doors.find(d => d.id === 1); // Courtyard door
+        const door2 = doors.find(d => d.id === 2); // Balcony debris
         const door3 = doors.find(d => d.id === 3); // Lab door
         
         const spawnRoomPoints = [spawnPoints[0], spawnPoints[1]];
         const courtyardPoints = [spawnPoints[2], spawnPoints[3]];
         const labPoints = [spawnPoints[4], spawnPoints[5]];
-        
-        const activeSpawns: THREE.Vector3[] = [];
-        
-        if (playerZone === 'spawn' || playerZone === 'balcony') {
-          activeSpawns.push(...spawnRoomPoints);
-          if (door1?.isUnlocked) activeSpawns.push(...courtyardPoints);
-        } else if (playerZone === 'courtyard') {
-          activeSpawns.push(...courtyardPoints);
-          activeSpawns.push(...spawnRoomPoints); // Always connected
-          if (door3?.isUnlocked) activeSpawns.push(...labPoints);
-        } else if (playerZone === 'lab') {
-          activeSpawns.push(...labPoints);
-          if (door3?.isUnlocked) activeSpawns.push(...courtyardPoints);
-          // Don't spawn in spawn room if player is in the lab to prevent cross-map pathing
+
+        const activeSpawns: THREE.Vector3[] = this.isDogRound
+          ? [this.getRandomHellhoundSpawn(doors, colliders)]
+          : [];
+
+        if (!this.isDogRound) {
+          if (playerZone === 'spawn' || playerZone === 'balcony') {
+            activeSpawns.push(...spawnRoomPoints);
+            if (door1?.isUnlocked) activeSpawns.push(...courtyardPoints);
+          } else if (playerZone === 'courtyard') {
+            activeSpawns.push(...courtyardPoints);
+            activeSpawns.push(...spawnRoomPoints); // Always connected
+            if (door3?.isUnlocked) activeSpawns.push(...labPoints);
+          } else if (playerZone === 'lab') {
+            activeSpawns.push(...labPoints);
+            if (door3?.isUnlocked) activeSpawns.push(...courtyardPoints);
+            // Don't spawn in spawn room if player is in the lab to prevent cross-map pathing
+          }
         }
 
         // Prefer spawn points that are somewhat close to the player to avoid long travel times
@@ -361,8 +579,9 @@ export class ZombieManager {
              closestBarrierId = b.id;
            }
         }
-        this.spawnZombie(spawn, this.isDogRound, closestBarrierId);
-        this.spawnCooldown = Math.max(0.4, 2.5 - this.currentRound * 0.15);
+        this.spawnZombie(spawn, this.isDogRound, this.isDogRound ? undefined : closestBarrierId);
+        if (this.isDogRound) this.createHellhoundSpawnEffect(spawn);
+        this.spawnCooldown = Math.max(0.8, 3.5 - this.currentRound * 0.1);
       }
     }
 
@@ -414,6 +633,37 @@ export class ZombieManager {
       posAttr.needsUpdate = true;
     }
 
+    for (let i = this.lightningEffects.length - 1; i >= 0; i--) {
+      const effect = this.lightningEffects[i];
+      effect.elapsed += delta;
+      effect.light.intensity = effect.elapsed < 0.08 ? 18 : 6;
+      const bolt = effect.group.children[0] as THREE.Line;
+      (bolt.material as THREE.LineBasicMaterial).opacity = Math.max(0, 1 - effect.elapsed / 0.28);
+      if (effect.elapsed >= 0.28) {
+        this.scene.remove(effect.group);
+        this.scene.remove(effect.light);
+        bolt.geometry.dispose();
+        (bolt.material as THREE.Material).dispose();
+        this.lightningEffects.splice(i, 1);
+      }
+    }
+
+    for (let i = this.electricArcs.length - 1; i >= 0; i--) {
+      const arc = this.electricArcs[i];
+      arc.elapsed += delta;
+      const bolt = arc.group.children[0] as THREE.Line;
+      const opacity = Math.max(0, 1 - arc.elapsed / 0.25);
+      (bolt.material as THREE.LineBasicMaterial).opacity = opacity;
+      if (arc.elapsed >= 0.25) {
+        this.scene.remove(arc.group);
+        bolt.geometry.dispose();
+        (bolt.material as THREE.Material).dispose();
+        this.electricArcs.splice(i, 1);
+      }
+    }
+
+    this.updateRagdolls(delta);
+
     // Update active zombies
     for (let i = this.zombies.length - 1; i >= 0; i--) {
       const z = this.zombies[i];
@@ -430,7 +680,7 @@ export class ZombieManager {
       let blockedByBarrier: BarrierInstance | null = null;
       let isTargetingBarrier = false;
 
-      if (z.targetBarrierId !== undefined) {
+      if (!z.isDog && z.targetBarrierId !== undefined) {
         const tb = barriers.find(b => b.id === z.targetBarrierId);
         if (tb) {
           const barrierVec = new THREE.Vector3(tb.position.x, tb.position.y, tb.position.z);
@@ -695,6 +945,7 @@ export class ZombieManager {
       const isInsideMap = zombie.targetBarrierId === undefined && this.isInsidePlayableMap(pos);
       this.lastKillPosition = pos.clone();
       this.scene.remove(zombie.mesh);
+      this.createRagdoll(zombie);
       this.zombies.splice(idx, 1);
       this.zombiesKilledInRound++;
       return { killed: true, headshot: isHeadshot, position: pos, isInsideMap };
@@ -709,6 +960,7 @@ export class ZombieManager {
       this.lastKillPosition = z.mesh.position.clone();
       this.emitBloodParticles(z.mesh.position, false);
       this.scene.remove(z.mesh);
+      this.createRagdoll(z);
     }
     this.zombiesKilledInRound += count;
     this.zombies = [];
@@ -720,5 +972,13 @@ export class ZombieManager {
       this.scene.remove(z.mesh);
     }
     this.zombies = [];
+    for (const ragdoll of this.ragdolls) {
+      this.disposeRagdoll(ragdoll);
+    }
+    this.ragdolls = [];
+    for (const arc of this.electricArcs) {
+      this.scene.remove(arc.group);
+    }
+    this.electricArcs = [];
   }
 }

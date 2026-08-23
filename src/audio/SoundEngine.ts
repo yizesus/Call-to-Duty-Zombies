@@ -9,6 +9,7 @@ class SoundEngine {
   private voiceVolume = 0.8;
   private isMuted: boolean = false;
   private heartbeatInterval: any = null;
+  private menuThemeInterval: any = null;
 
   constructor() {
     // Lazy initialize on first user gesture
@@ -281,6 +282,14 @@ class SoundEngine {
     gain.connect(this.sfxGain);
     osc.start(now);
     osc.stop(now + 0.32);
+  }
+
+  public playHellhoundSpawn() {
+    if (!this.ctx || !this.sfxGain) this.init();
+    if (!this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+    this.playTone(70, 'sawtooth', 0.45, 0.75, now);
+    this.playNoise(0.5, 700, 0.8);
   }
 
   // --- ROUND SOUNDS ---
@@ -655,6 +664,33 @@ class SoundEngine {
     }
   }
 
+  public startMenuTheme() {
+    if (!this.ctx || !this.musicGain) this.init();
+    if (!this.ctx || !this.musicGain || this.menuThemeInterval) return;
+
+    const playPhrase = () => {
+      if (!this.ctx || !this.musicGain) return;
+      const now = this.ctx.currentTime;
+      const notes = [55, 65.41, 73.42, 49, 55, 82.41];
+      notes.forEach((frequency, index) => {
+        this.playMusicTone(frequency, 'sawtooth', 2.8, 0.08, now + index * 0.62);
+        this.playMusicTone(frequency * 2, 'triangle', 1.4, 0.03, now + index * 0.62 + 0.08);
+      });
+      this.playMusicTone(36.71, 'sine', 3.4, 0.12, now);
+      this.playMusicTone(43.65, 'sine', 3.4, 0.1, now + 2.1);
+    };
+
+    playPhrase();
+    this.menuThemeInterval = setInterval(playPhrase, 3800);
+  }
+
+  public stopMenuTheme() {
+    if (this.menuThemeInterval) {
+      clearInterval(this.menuThemeInterval);
+      this.menuThemeInterval = null;
+    }
+  }
+
   // --- INTERNAL SYNTH UTILS ---
   // --- MENU & UI AUDIO ---
   public playMenuHover() {
@@ -698,6 +734,21 @@ class SoundEngine {
 
     osc.start(t);
     osc.stop(t + duration);
+  }
+
+  private playMusicTone(freq: number, type: OscillatorType, duration: number, volume: number, startTime: number) {
+    if (!this.ctx || !this.musicGain) return;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, startTime);
+    gain.gain.setValueAtTime(0.0001, startTime);
+    gain.gain.linearRampToValueAtTime(volume, startTime + 0.12);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+    osc.connect(gain);
+    gain.connect(this.musicGain);
+    osc.start(startTime);
+    osc.stop(startTime + duration + 0.05);
   }
 
   private playNoise(duration: number, cutoff: number, volume: number) {

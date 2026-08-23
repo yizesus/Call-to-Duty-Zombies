@@ -90,6 +90,7 @@ export interface PlayerStats {
   isReloading: boolean;
   isKnifing: boolean;
   isDowned: boolean;
+  downedTimer?: number;
   stance: PlayerStance;
   isCrouching: boolean;
   isProne: boolean;

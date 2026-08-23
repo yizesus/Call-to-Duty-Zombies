@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { GameSettings } from '../types';
 import { soundEngine } from '../audio/SoundEngine';
 import { ForestCampfireCanvas } from './ForestCampfireCanvas';
@@ -136,6 +136,11 @@ export const BO3ZombiesMenu: React.FC<BO3ZombiesMenuProps> = ({
   const [hoveredButton, setHoveredButton] = useState<string | null>('start');
   const [playerName] = useState<string>('GH_OS_T_141');
 
+  useEffect(() => {
+    soundEngine.startMenuTheme();
+    return () => soundEngine.stopMenuTheme();
+  }, []);
+
   const playHover = () => {
     soundEngine.playMenuHover();
   };
@@ -150,6 +155,7 @@ export const BO3ZombiesMenu: React.FC<BO3ZombiesMenuProps> = ({
 
   const handleStart = () => {
     playSelect();
+    soundEngine.stopMenuTheme();
     onStartGame();
   };
 
@@ -746,6 +752,23 @@ export const BO3ZombiesMenu: React.FC<BO3ZombiesMenuProps> = ({
                   step="0.05"
                   value={settings.sfxVolume}
                   onChange={(e) => onUpdateSettings({ sfxVolume: Number(e.target.value) })}
+                  className="accent-cyan-500 w-full"
+                />
+              </div>
+
+              {/* Music Volume */}
+              <div className="flex flex-col gap-1.5">
+                <div className="flex justify-between text-zinc-300">
+                  <span>MUSIC VOLUME</span>
+                  <span className="text-cyan-400 font-bold">{Math.round(settings.musicVolume * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={settings.musicVolume}
+                  onChange={(e) => onUpdateSettings({ musicVolume: Number(e.target.value) })}
                   className="accent-cyan-500 w-full"
                 />
               </div>

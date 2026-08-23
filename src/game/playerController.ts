@@ -33,6 +33,9 @@ export class PlayerController {
   public pitch: number = 0;
   public isLocked: boolean = false;
   public isGodMode: boolean = false;
+  public downedTimer: number = 0;
+  public quickReviveDowned: boolean = false;
+  private downedPreviousWeaponIndex = 0;
   public mouseSensitivity: number = 0.0022;
   public baseFov: number = 75;
 
@@ -98,6 +101,7 @@ export class PlayerController {
       isReloading: false,
       isKnifing: false,
       isDowned: false,
+      downedTimer: 0,
       stance: 'stand',
       isCrouching: false,
       isProne: false,
@@ -172,6 +176,9 @@ export class PlayerController {
     this.diveTimer = 0;
     this.diveCameraPitch = 0;
     this.hasDiveLanded = false;
+    this.downedTimer = 0;
+    this.quickReviveDowned = false;
+    this.downedPreviousWeaponIndex = 0;
     this.ownedPerks.clear();
     this.isDrinkingPerk = false;
     this.perkDrinkTimer = 0;
@@ -195,6 +202,7 @@ export class PlayerController {
       isReloading: false,
       isKnifing: false,
       isDowned: false,
+      downedTimer: 0,
       stance: 'stand',
       isCrouching: false,
       isProne: false,
@@ -356,7 +364,7 @@ export class PlayerController {
   }
 
   public switchWeapon(index: number) {
-    if (this.isDrinkingPerk) return;
+    if (this.isDrinkingPerk || this.stats.isDowned) return;
     if (index >= 0 && index < this.weapons.length && index !== this.currentWeaponIndex) {
       this.currentWeaponIndex = index;
       this.reloadTimer = 0;
@@ -528,7 +536,7 @@ export class PlayerController {
   }
 
   public throwGrenade(scene: THREE.Scene) {
-    if (this.stats.grenades <= 0 || this.isDrinkingPerk) return;
+    if (this.stats.grenades <= 0 || this.isDrinkingPerk || this.stats.isDowned) return;
     this.stats.grenades--;
 
     const grenadeGeo = new THREE.SphereGeometry(0.12, 8, 8);
@@ -567,11 +575,23 @@ export class PlayerController {
       this.finishPerkDrink();
     }
     if (this.ownedPerks.has('quickrevive')) {
-      // Solo Quick Revive Trigger
       this.ownedPerks.delete('quickrevive');
-      this.stats.health = this.stats.maxHealth;
-      this.stats.revives++;
-      soundEngine.playExplosion(false); // Shockwave on revive
+      this.stats.health = 1;
+      this.stats.isDowned = true;
+      this.stats.downedTimer = 15;
+      this.downedTimer = 15;
+      this.quickReviveDowned = true;
+      this.downedPreviousWeaponIndex = this.currentWeaponIndex;
+      this.stance = 'prone';
+      this.stats.isProne = true;
+      this.stats.isCrouching = false;
+      this.stats.isSliding = false;
+      this.stats.isDiving = false;
+      this.position.y = 0.65;
+      const pistolIndex = this.weapons.findIndex((slot) => slot.weapon.id === 'm1911');
+      this.currentWeaponIndex = pistolIndex >= 0 ? pistolIndex : 0;
+      this.buildWeaponViewModel();
+      soundEngine.playExplosion(false);
     } else {
       this.stats.isDowned = true;
       soundEngine.stopHeartbeat();
@@ -602,7 +622,28 @@ export class PlayerController {
     isInstantKillActive: boolean,
     onPhdExplosion?: (pos: THREE.Vector3) => void
   ) {
-    if (this.stats.isDowned) return;
+    // Handle Quick Revive downed timer
+    if (this.stats.isDowned && this.quickReviveDowned) {
+      this.downedTimer = Math.max(0, this.downedTimer - delta);
+      this.stats.downedTimer = this.downedTimer;
+      if (this.downedTimer <= 0) {
+        this.stats.isDowned = false;
+        this.stats.health = this.stats.maxHealth;
+        this.stats.revives++;
+        this.quickReviveDowned = false;
+        this.currentWeaponIndex = Math.min(this.downedPreviousWeaponIndex, this.weapons.length - 1);
+        this.stance = 'stand';
+        this.stats.isProne = false;
+        this.position.y = 1.8;
+        this.buildWeaponViewModel();
+        soundEngine.playPowerOn();
+      } else if (this.isMouseDown && this.getCurrentSlot()?.weapon.id === 'm1911') {
+        this.shoot(onShootBullet, isInstantKillActive);
+      }
+    }
+
+    // Exit early only if downed WITHOUT Quick Revive
+    if (this.stats.isDowned && !this.quickReviveDowned) return;
 
     // Health Regeneration
     this.timeSinceDamage += delta;
@@ -934,7 +975,7 @@ export class PlayerController {
         bottle.position.set(0.18 - ease * 0.10, -0.45 + ease * 0.32, -0.38 + ease * 0.08);
         bottle.rotation.set(0.25 - ease * 0.25, 0.35 - ease * 0.35, 0.15 - ease * 0.15);
         if (cap) {
-          cap.position.set(0, 0.348, 0);
+          cap.position.set(0, 0.176, 0);
           cap.rotation.set(0, 0, 0);
           cap.visible = true;
         }
@@ -944,7 +985,7 @@ export class PlayerController {
         bottle.position.set(0.08 - ease * 0.04, -0.13 + ease * 0.03, -0.30);
         bottle.rotation.set(0, 0, -ease * 0.05);
         if (cap) {
-          cap.position.set(ease * 0.15, 0.348 + ease * 0.18, -ease * 0.10);
+          cap.position.set(ease * 0.15, 0.176 + ease * 0.18, -ease * 0.10);
           cap.rotation.z = ease * 3.5;
           cap.rotation.x = ease * 2.5;
         }
@@ -1133,7 +1174,7 @@ export class PlayerController {
     isInstantKillActive: boolean
   ) {
     const slot = this.getCurrentSlot();
-    if (!slot || this.fireCooldown > 0 || this.stats.isReloading || this.stats.isKnifing || this.isDrinkingPerk) return;
+    if (!slot || (this.stats.isDowned && slot.weapon.id !== 'm1911') || this.fireCooldown > 0 || this.stats.isReloading || this.stats.isKnifing || this.isDrinkingPerk) return;
 
     if (slot.currentMag <= 0) {
       soundEngine.playDryFire();

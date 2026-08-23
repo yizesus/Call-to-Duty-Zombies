@@ -114,7 +114,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
     const camera = new THREE.PerspectiveCamera(settings.fov, window.innerWidth / window.innerHeight, 0.1, 200);
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -307,7 +307,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
       }
 
       const intersects = ray.intersectObjects(zombieMeshes, false);
-      const isRaygunShot = player.getCurrentSlot()?.weapon.id === 'raygun';
+      const currentWeaponId = player.getCurrentSlot()?.weapon.id;
+      const isRaygunShot = currentWeaponId === 'raygun';
+      const isWunderwaffeShot = currentWeaponId === 'wunderwaffe';
       const mapImpact = isRaygunShot
         ? ray
             .intersectObjects(scene.children, true)
@@ -327,20 +329,24 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
         traceEnd.copy(traceStart).add(ray.ray.direction.clone().multiplyScalar(hitDistance));
       }
 
-      const traceGeometry = new THREE.BufferGeometry().setFromPoints([traceStart, traceEnd]);
-      const traceMaterial = new THREE.LineBasicMaterial({
-        color: 0xfef08a,
-        transparent: true,
-        opacity: 0.8,
-        depthTest: false,
-      });
-      const trace = new THREE.Line(traceGeometry, traceMaterial);
-      scene.add(trace);
-      window.setTimeout(() => {
-        scene.remove(trace);
-        traceGeometry.dispose();
-        traceMaterial.dispose();
-      }, 70);
+      if (isWunderwaffeShot) {
+        zombieManager.createElectricArc(traceStart, traceEnd, 0);
+      } else {
+        const traceGeometry = new THREE.BufferGeometry().setFromPoints([traceStart, traceEnd]);
+        const traceMaterial = new THREE.LineBasicMaterial({
+          color: 0xfef08a,
+          transparent: true,
+          opacity: 0.8,
+          depthTest: false,
+        });
+        const trace = new THREE.Line(traceGeometry, traceMaterial);
+        scene.add(trace);
+        window.setTimeout(() => {
+          scene.remove(trace);
+          traceGeometry.dispose();
+          traceMaterial.dispose();
+        }, 70);
+      }
 
       if (isRaygunShot && raygunImpactPoint) {
         soundEngine.playExplosion(false);
@@ -438,7 +444,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
 
           let anyHeadshot = false;
 
-          targets.forEach((target) => {
+          targets.forEach((target, targetIndex) => {
+            if (isWunderwaffe && targetIndex > 0) {
+              zombieManager.createElectricArc(targets[targetIndex - 1].point, target.point);
+            }
             const targetDistance = isRaygun ? target.point.distanceTo(impactPoint) : 0;
             const splashFalloff = isRaygun ? Math.max(0.25, 1 - targetDistance / 3.5) : 1;
             const result = zombieManager.damageZombie(
@@ -706,7 +715,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
       // 1. Power Switch
       if (!mapData.powerSwitch.isOn && pos.distanceTo(new THREE.Vector3(mapData.powerSwitch.position.x, pos.y, mapData.powerSwitch.position.z)) < 3.2) {
         mapData.powerSwitch.isOn = true;
-        mapData.powerSwitch.leverMesh.rotation.z = -Math.PI / 4; // Up position
+        mapData.powerSwitch.mesh.userData.leverAnimation = 0;
         mapData.packAPunch.isPowered = true;
         soundEngine.playPowerOn();
         setPowerOn(true);
@@ -723,7 +732,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
           lastRepairTime = now;
 
           if (barrier.plankMeshes[barrier.planks]) {
-            barrier.plankMeshes[barrier.planks].visible = true;
+            const plank = barrier.plankMeshes[barrier.planks];
+            plank.visible = true;
+            plank.userData.repairProgress = 0;
+            plank.userData.repairStartY = plank.position.y - 0.18;
+            plank.scale.set(0.12, 1, 1);
+            plank.position.y = plank.userData.repairStartY;
           }
           barrier.planks++;
           soundEngine.playBarrierRepair();
@@ -764,7 +778,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
             if (player.stats.points >= door.cost) {
               player.stats.points -= door.cost;
               door.isUnlocked = true;
-              door.mesh.position.add(new THREE.Vector3(door.openOffset.x, door.openOffset.y, door.openOffset.z));
+              door.mesh.userData.basePosition = door.mesh.position.clone();
+              door.mesh.userData.purchaseAnimation = 0;
               soundEngine.playDoorOpen();
 
               // Remove collider
@@ -933,6 +948,50 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
       }
 
       const { player, zombieManager, powerUpManager, mapData } = engineRef.current;
+
+      const powerSwitch = mapData.powerSwitch;
+      if (powerSwitch.mesh.userData.leverAnimation !== undefined) {
+        powerSwitch.mesh.userData.leverAnimation = Math.min(1, powerSwitch.mesh.userData.leverAnimation + delta / 0.5);
+        const progress = powerSwitch.mesh.userData.leverAnimation;
+        const eased = 1 - Math.pow(1 - progress, 3);
+        powerSwitch.leverMesh.rotation.z = Math.PI / 4 + (-Math.PI / 2) * eased;
+        if (progress >= 1) delete powerSwitch.mesh.userData.leverAnimation;
+      }
+      const statusLight = powerSwitch.mesh.getObjectByName('powerStatusLight') as THREE.Mesh | undefined;
+      if (statusLight) {
+        const statusMaterial = statusLight.material as THREE.MeshStandardMaterial;
+        statusMaterial.color.setHex(powerSwitch.isOn ? 0x22c55e : 0xef4444);
+        statusMaterial.emissive.setHex(powerSwitch.isOn ? 0x16a34a : 0x991b1b);
+      }
+
+      for (const barrier of mapData.barriers) {
+        for (const plank of barrier.plankMeshes) {
+          if (plank.userData.repairProgress === undefined) continue;
+          plank.userData.repairProgress = Math.min(1, plank.userData.repairProgress + delta / 0.45);
+          const progress = plank.userData.repairProgress;
+          const eased = 1 - Math.pow(1 - progress, 3);
+          const overshoot = Math.sin(progress * Math.PI) * 0.08;
+          plank.scale.x = 0.12 + eased * 0.88;
+          plank.position.y = plank.userData.repairStartY + eased * 0.18 + overshoot;
+          if (progress >= 1) {
+            plank.scale.x = 1;
+            plank.position.y = plank.userData.repairStartY + 0.18;
+            delete plank.userData.repairProgress;
+            delete plank.userData.repairStartY;
+          }
+        }
+      }
+
+      for (const door of mapData.doors) {
+        if (door.mesh.userData.purchaseAnimation === undefined) continue;
+        door.mesh.userData.purchaseAnimation = Math.min(1, door.mesh.userData.purchaseAnimation + delta / 1.4);
+        const progress = door.mesh.userData.purchaseAnimation;
+        const eased = 1 - Math.pow(1 - progress, 3);
+        const openingOffset = new THREE.Vector3(door.openOffset.x, door.openOffset.y, door.openOffset.z).multiplyScalar(eased);
+        door.mesh.position.copy(door.mesh.userData.basePosition ?? door.mesh.position);
+        door.mesh.position.add(openingOffset);
+        if (progress >= 1) delete door.mesh.userData.purchaseAnimation;
+      }
 
       // Update Player
       player.update(
@@ -1314,7 +1373,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
       setInteractPrompt(currentPrompt);
 
       // Check Game Over
-      if (player.stats.isDowned) {
+      if (player.stats.isDowned && !player.quickReviveDowned) {
         setIsGameOver(true);
       }
 
