@@ -30,7 +30,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
   const [currentWeaponSlot, setCurrentWeaponSlot] = useState<WeaponSlot | undefined>(undefined);
   const [interactPrompt, setInteractPrompt] = useState<string | null>(null);
   const [pointNotifications, setPointNotifications] = useState<PointNotification[]>([]);
-  const [hitmarker, setHitmarker] = useState<{ active: boolean; isHeadshot: boolean }>({ active: false, isHeadshot: false });
+  const [hitmarker, setHitmarker] = useState<{ active: boolean; isHeadshot: boolean; isKill?: boolean }>({ active: false, isHeadshot: false, isKill: false });
+  const [isTargetInCrosshair, setIsTargetInCrosshair] = useState<boolean>(false);
   const [nukeFlash, setNukeFlash] = useState(false);
   const [activePowerUps, setActivePowerUps] = useState<Record<PowerUpType, number>>({
     insta_kill: 0,
@@ -42,6 +43,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
   });
   const [isDogRound, setIsDogRound] = useState<boolean>(false);
   const [powerOn, setPowerOn] = useState<boolean>(false);
+  const [ownedPerks, setOwnedPerks] = useState<PerkId[]>([]);
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [isGameOver, setIsGameOver] = useState<boolean>(false);
   const [playerPos, setPlayerPos] = useState<THREE.Vector3>(new THREE.Vector3());
@@ -130,6 +132,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
 
     const zombieManager = new ZombieManager(scene);
     const powerUpManager = new PowerUpManager(scene);
+
+    player.onQuickReviveTriggered = (pos) => {
+      zombieManager.repelZombiesFrom(pos, 9.0, 5.0, mapData.colliders);
+    };
 
     zombieManager.startNewGame();
 
@@ -443,6 +449,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
           }
 
           let anyHeadshot = false;
+          let anyKilled = false;
 
           targets.forEach((target, targetIndex) => {
             if (isWunderwaffe && targetIndex > 0) {
@@ -460,6 +467,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
             );
 
             if (result.headshot) anyHeadshot = true;
+            if (result.killed) anyKilled = true;
 
             // Score and points calculation (Authentic CoD Zombies Scoring)
             const doublePts = powerUpManager.activeEffects.double_points > 0;
@@ -488,9 +496,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
             }
           });
 
-          // Hitmarker UI trigger
-          setHitmarker({ active: true, isHeadshot: anyHeadshot });
-          setTimeout(() => setHitmarker({ active: false, isHeadshot: false }), 85);
+          // Hitmarker UI and Audio trigger
+          soundEngine.playHitmarker(anyHeadshot, anyKilled);
+          setHitmarker({ active: true, isHeadshot: anyHeadshot, isKill: anyKilled });
+          setTimeout(
+            () => setHitmarker({ active: false, isHeadshot: false, isKill: false }),
+            anyKilled ? 120 : 85
+          );
         }
       }
     }
@@ -546,9 +558,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
           addPointNotification(pts, 'hit');
         }
 
-        // Trigger hitmarker UI for tactile feedback
-        setHitmarker({ active: true, isHeadshot: false });
-        setTimeout(() => setHitmarker({ active: false, isHeadshot: false }), 85);
+        // Trigger hitmarker UI & audio for tactile feedback
+        soundEngine.playHitmarker(false, result.killed);
+        setHitmarker({ active: true, isHeadshot: false, isKill: result.killed });
+        setTimeout(
+          () => setHitmarker({ active: false, isHeadshot: false, isKill: false }),
+          result.killed ? 120 : 85
+        );
       }
     }
 
@@ -710,6 +726,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
     function handleInteractAction() {
       if (!engineRef.current) return;
       const { player, mapData, powerUpManager } = engineRef.current;
+      if (player.stats.isDowned) return;
       const pos = player.position;
 
       // 1. Power Switch
@@ -1023,7 +1040,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
             spawnPos.y = Math.max(0.6, spawnPos.y);
             powerUpManager.spawnPowerUp('max_ammo', spawnPos);
           }
-        }
+        },
+        player.stats.isDowned && player.quickReviveDowned
       );
 
       // Update Power-Ups
@@ -1257,84 +1275,86 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
 
       // Check Interaction Prompts in View
       let currentPrompt: string | null = null;
-      const playerPosVec = player.position;
+      if (!player.stats.isDowned) {
+        const playerPosVec = player.position;
 
-      if (!mapData.powerSwitch.isOn && playerPosVec.distanceTo(new THREE.Vector3(mapData.powerSwitch.position.x, playerPosVec.y, mapData.powerSwitch.position.z)) < 3.2) {
-        currentPrompt = 'PRESS [F] TO TURN ON POWER';
-      } else {
-        // Check Barricades
-        for (const barrier of mapData.barriers) {
-          if (barrier.planks < barrier.maxPlanks && playerPosVec.distanceTo(new THREE.Vector3(barrier.position.x, playerPosVec.y, barrier.position.z)) < 3.0) {
-            currentPrompt = 'HOLD [F] TO REBUILD BARRIER (+10 PTS)';
-            break;
-          }
-        }
-        // Check Wall Buys
-        if (!currentPrompt) {
-          for (const wb of mapData.wallBuys) {
-            if (playerPosVec.distanceTo(new THREE.Vector3(wb.position.x, playerPosVec.y, wb.position.z)) < 2.8) {
-              const weapon = WEAPONS_CATALOG[wb.weaponId];
-              const hasWeapon = player.weapons.some((w) => w.weapon.id === weapon.id);
-              const cost = hasWeapon ? wb.ammoCost : wb.cost;
-              currentPrompt = hasWeapon
-                ? `PRESS [F] TO BUY AMMO FOR ${weapon.name} [${cost} PTS]`
-                : `PRESS [F] TO BUY ${weapon.name} [${cost} PTS]`;
+        if (!mapData.powerSwitch.isOn && playerPosVec.distanceTo(new THREE.Vector3(mapData.powerSwitch.position.x, playerPosVec.y, mapData.powerSwitch.position.z)) < 3.2) {
+          currentPrompt = 'PRESS [F] TO TURN ON POWER';
+        } else {
+          // Check Barricades
+          for (const barrier of mapData.barriers) {
+            if (barrier.planks < barrier.maxPlanks && playerPosVec.distanceTo(new THREE.Vector3(barrier.position.x, playerPosVec.y, barrier.position.z)) < 3.0) {
+              currentPrompt = 'HOLD [F] TO REBUILD BARRIER (+10 PTS)';
               break;
             }
           }
-        }
-        // Check Doors
-        if (!currentPrompt) {
-          for (const door of mapData.doors) {
-            if (!door.isUnlocked) {
-              const dPos = new THREE.Vector3(
-                (door.boundingBox.minX + door.boundingBox.maxX) / 2,
-                playerPosVec.y,
-                (door.boundingBox.minZ + door.boundingBox.maxZ) / 2
-              );
-              if (playerPosVec.distanceTo(dPos) < 3.8) {
-                currentPrompt = `PRESS [F] TO CLEAR DEBRIS [${door.cost} PTS]`;
+          // Check Wall Buys
+          if (!currentPrompt) {
+            for (const wb of mapData.wallBuys) {
+              if (playerPosVec.distanceTo(new THREE.Vector3(wb.position.x, playerPosVec.y, wb.position.z)) < 2.8) {
+                const weapon = WEAPONS_CATALOG[wb.weaponId];
+                const hasWeapon = player.weapons.some((w) => w.weapon.id === weapon.id);
+                const cost = hasWeapon ? wb.ammoCost : wb.cost;
+                currentPrompt = hasWeapon
+                  ? `PRESS [F] TO BUY AMMO FOR ${weapon.name} [${cost} PTS]`
+                  : `PRESS [F] TO BUY ${weapon.name} [${cost} PTS]`;
                 break;
               }
             }
           }
-        }
-        // Check Mystery Box
-        if (!currentPrompt && playerPosVec.distanceTo(new THREE.Vector3(mb.position.x, playerPosVec.y, mb.position.z)) < 3.2) {
-          if (mb.readyToTake && mb.currentRollWeapon) {
-            currentPrompt = `PRESS [F] TO TAKE ${mb.currentRollWeapon.name}`;
-          } else if (!mb.isOpen && !mb.isSpinning && (!mb.cooldownTimer || mb.cooldownTimer <= 0)) {
-            const isFireSale = powerUpManager.activeEffects.fire_sale > 0;
-            currentPrompt = `PRESS [F] TO SPIN MYSTERY BOX [${isFireSale ? 10 : mb.cost} PTS]`;
-          }
-        }
-        // Check Perks
-        if (!currentPrompt && mapData.powerSwitch.isOn) {
-          for (const pm of mapData.perkMachines) {
-            if (playerPosVec.distanceTo(new THREE.Vector3(pm.position.x, playerPosVec.y, pm.position.z)) < 3.0) {
-              const perk = PERKS_CATALOG[pm.id];
-              if (!player.ownedPerks.has(perk.id)) {
-                if (player.isDrinkingPerk) {
-                  currentPrompt = `DRINKING ${perk.name.toUpperCase()}...`;
-                } else {
-                  currentPrompt = `PRESS [F] TO BUY ${perk.name} [${perk.cost} PTS]`;
+          // Check Doors
+          if (!currentPrompt) {
+            for (const door of mapData.doors) {
+              if (!door.isUnlocked) {
+                const dPos = new THREE.Vector3(
+                  (door.boundingBox.minX + door.boundingBox.maxX) / 2,
+                  playerPosVec.y,
+                  (door.boundingBox.minZ + door.boundingBox.maxZ) / 2
+                );
+                if (playerPosVec.distanceTo(dPos) < 3.8) {
+                  currentPrompt = `PRESS [F] TO CLEAR DEBRIS [${door.cost} PTS]`;
+                  break;
                 }
               }
-              break;
             }
           }
-        }
-        // Check Pack-a-Punch
-        if (!currentPrompt && mapData.powerSwitch.isOn) {
-          if (playerPosVec.distanceTo(new THREE.Vector3(mapData.packAPunch.position.x, playerPosVec.y, mapData.packAPunch.position.z)) < 3.2) {
-            if (pap.isProcessing) {
-              currentPrompt = 'PACK-A-PUNCH UPGRADE IN PROGRESS...';
-            } else if (pap.readyToTake && pap.slottedWeapon) {
-              currentPrompt = `PRESS [F] TO TAKE ${pap.slottedWeapon.papName}`;
-            } else {
-              const slot = player.getCurrentSlot();
-              if (slot && !slot.isPackAPunched) {
-                currentPrompt = `PRESS [F] TO PACK-A-PUNCH ${slot.weapon.name} [5000 PTS]`;
+          // Check Mystery Box
+          if (!currentPrompt && playerPosVec.distanceTo(new THREE.Vector3(mb.position.x, playerPosVec.y, mb.position.z)) < 3.2) {
+            if (mb.readyToTake && mb.currentRollWeapon) {
+              currentPrompt = `PRESS [F] TO TAKE ${mb.currentRollWeapon.name}`;
+            } else if (!mb.isOpen && !mb.isSpinning && (!mb.cooldownTimer || mb.cooldownTimer <= 0)) {
+              const isFireSale = powerUpManager.activeEffects.fire_sale > 0;
+              currentPrompt = `PRESS [F] TO SPIN MYSTERY BOX [${isFireSale ? 10 : mb.cost} PTS]`;
+            }
+          }
+          // Check Perks
+          if (!currentPrompt && mapData.powerSwitch.isOn) {
+            for (const pm of mapData.perkMachines) {
+              if (playerPosVec.distanceTo(new THREE.Vector3(pm.position.x, playerPosVec.y, pm.position.z)) < 3.0) {
+                const perk = PERKS_CATALOG[pm.id];
+                if (!player.ownedPerks.has(perk.id)) {
+                  if (player.isDrinkingPerk) {
+                    currentPrompt = `DRINKING ${perk.name.toUpperCase()}...`;
+                  } else {
+                    currentPrompt = `PRESS [F] TO BUY ${perk.name} [${perk.cost} PTS]`;
+                  }
+                }
+                break;
+              }
+            }
+          }
+          // Check Pack-a-Punch
+          if (!currentPrompt && mapData.powerSwitch.isOn) {
+            if (playerPosVec.distanceTo(new THREE.Vector3(mapData.packAPunch.position.x, playerPosVec.y, mapData.packAPunch.position.z)) < 3.2) {
+              if (pap.isProcessing) {
+                currentPrompt = 'PACK-A-PUNCH UPGRADE IN PROGRESS...';
+              } else if (pap.readyToTake && pap.slottedWeapon) {
+                currentPrompt = `PRESS [F] TO TAKE ${pap.slottedWeapon.papName}`;
+              } else {
+                const slot = player.getCurrentSlot();
+                if (slot && !slot.isPackAPunched) {
+                  currentPrompt = `PRESS [F] TO PACK-A-PUNCH ${slot.weapon.name} [5000 PTS]`;
+                }
               }
             }
           }
@@ -1370,6 +1390,30 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
         }
       }
 
+      // Check if player crosshair is aimed directly at a living zombie (Red Reticle Target Feedback)
+      let targetInCrosshair = false;
+      if (zombieManager.zombies.length > 0) {
+        const camPos = player.camera.position;
+        const forwardDir = new THREE.Vector3(0, 0, -1).applyQuaternion(player.camera.quaternion);
+        const currentSlot = player.getCurrentSlot();
+        const maxDist = currentSlot ? Math.min(36, currentSlot.weapon.range) : 25;
+
+        for (const z of zombieManager.zombies) {
+          if (z.health <= 0) continue;
+          const toZombie = new THREE.Vector3().subVectors(z.mesh.position, camPos);
+          toZombie.y += z.isDog ? 0.4 : 0.85; // Target center of mass
+          const forwardDist = toZombie.dot(forwardDir);
+          if (forwardDist > 0.6 && forwardDist < maxDist) {
+            const perpDistSq = toZombie.lengthSq() - forwardDist * forwardDist;
+            if (perpDistSq >= 0 && perpDistSq < 0.48) {
+              targetInCrosshair = true;
+              break;
+            }
+          }
+        }
+      }
+      setIsTargetInCrosshair(targetInCrosshair);
+
       setInteractPrompt(currentPrompt);
 
       // Check Game Over
@@ -1383,6 +1427,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
       setStats({ ...player.stats });
       setCurrentWeaponSlot(player.getCurrentSlot());
       setActivePowerUps({ ...powerUpManager.activeEffects });
+      setOwnedPerks(Array.from(player.ownedPerks));
       setPlayerPos(player.position.clone());
       setPlayerYaw(player.yaw);
       setZombiesList([...zombieManager.zombies]);
@@ -1546,7 +1591,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
       }
       player.stats.points = Math.max(0, player.stats.points + amount);
       setStats({ ...player.stats });
-      if (amount > 0) addPointNotification(amount, 'kill');
+      if (amount > 0) addPointNotification(amount, 'body_kill');
       return {
         success: true,
         message: `${amount >= 0 ? '+' : ''}${amount} essence points applied. Current balance: ${player.stats.points.toLocaleString()} PTS.`,
@@ -1739,6 +1784,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
           nukeFlash={nukeFlash}
           isDogRound={isDogRound}
           powerOn={powerOn}
+          ownedPerks={ownedPerks}
+          isTargetInCrosshair={isTargetInCrosshair}
         />
       )}
 

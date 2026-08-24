@@ -35,6 +35,7 @@ export class PlayerController {
   public isGodMode: boolean = false;
   public downedTimer: number = 0;
   public quickReviveDowned: boolean = false;
+  public onQuickReviveTriggered: ((pos: THREE.Vector3) => void) | null = null;
   private downedPreviousWeaponIndex = 0;
   public mouseSensitivity: number = 0.0022;
   public baseFov: number = 75;
@@ -71,8 +72,9 @@ export class PlayerController {
   public reloadTimer: number = 0;
   public reloadTotalTime: number = 0;
   public knifeTimer: number = 0;
-  private recoilPitch: number = 0;
-  private recoilYaw: number = 0;
+  public recoilPitch: number = 0;
+  public recoilYaw: number = 0;
+  public firingBloom: number = 0;
   private bobTime: number = 0;
   private timeSinceDamage: number = 0;
 
@@ -158,6 +160,8 @@ export class PlayerController {
     this.perkBottleMeshGroup.position.set(0, -1, 0);
     this.perkBottleMeshGroup.visible = false;
     this.camera.add(this.perkBottleMeshGroup);
+
+    (window as any).__playerPerks = this.ownedPerks;
   }
 
   public reset() {
@@ -176,10 +180,12 @@ export class PlayerController {
     this.diveTimer = 0;
     this.diveCameraPitch = 0;
     this.hasDiveLanded = false;
+    this.firingBloom = 0;
     this.downedTimer = 0;
     this.quickReviveDowned = false;
     this.downedPreviousWeaponIndex = 0;
     this.ownedPerks.clear();
+    (window as any).__playerPerks = this.ownedPerks;
     this.isDrinkingPerk = false;
     this.perkDrinkTimer = 0;
     this.currentDrinkingPerkId = null;
@@ -276,6 +282,7 @@ export class PlayerController {
   }
 
   public standUp() {
+    if (this.stats.isDowned) return;
     if (this.stance !== 'stand') {
       if (this.stanceCooldown > 0 && this.stance === 'prone') return;
       const prevStance = this.stance;
@@ -491,6 +498,7 @@ export class PlayerController {
   public applyPerk(perkId: PerkId) {
     if (this.ownedPerks.has(perkId)) return;
     this.ownedPerks.add(perkId);
+    (window as any).__playerPerks = this.ownedPerks;
     soundEngine.playPerkJingle(perkId);
 
     if (perkId === 'juggernog') {
@@ -529,7 +537,7 @@ export class PlayerController {
   }
 
   public knife() {
-    if (this.stats.isKnifing || this.stats.isReloading || this.isDrinkingPerk) return;
+    if (this.stats.isDowned || this.stats.isKnifing || this.stats.isReloading || this.isDrinkingPerk) return;
     this.stats.isKnifing = true;
     this.knifeTimer = 0.55;
     soundEngine.playKnifeSlash();
@@ -576,6 +584,7 @@ export class PlayerController {
     }
     if (this.ownedPerks.has('quickrevive')) {
       this.ownedPerks.delete('quickrevive');
+      (window as any).__playerPerks = this.ownedPerks;
       this.stats.health = 1;
       this.stats.isDowned = true;
       this.stats.downedTimer = 15;
@@ -583,15 +592,25 @@ export class PlayerController {
       this.quickReviveDowned = true;
       this.downedPreviousWeaponIndex = this.currentWeaponIndex;
       this.stance = 'prone';
+      this.stats.stance = 'prone';
       this.stats.isProne = true;
       this.stats.isCrouching = false;
+      this.stats.isSprinting = false;
       this.stats.isSliding = false;
       this.stats.isDiving = false;
-      this.position.y = 0.65;
+      this.stats.isAiming = false;
+      this.stats.isKnifing = false;
+      this.isRightMouseDown = false;
+      this.slideTimer = 0;
+      this.diveTimer = 0;
+      this.slideCameraRoll = 0;
+      this.diveCameraPitch = 0;
+      this.currentStanceOffset = -1.25;
       const pistolIndex = this.weapons.findIndex((slot) => slot.weapon.id === 'm1911');
       this.currentWeaponIndex = pistolIndex >= 0 ? pistolIndex : 0;
       this.buildWeaponViewModel();
       soundEngine.playExplosion(false);
+      this.onQuickReviveTriggered?.(this.position.clone());
     } else {
       this.stats.isDowned = true;
       soundEngine.stopHeartbeat();
@@ -628,17 +647,45 @@ export class PlayerController {
       this.stats.downedTimer = this.downedTimer;
       if (this.downedTimer <= 0) {
         this.stats.isDowned = false;
-        this.stats.health = this.stats.maxHealth;
+        // ALL perks are removed upon getting up after Quick Revive
+        this.ownedPerks.clear();
+        (window as any).__playerPerks = this.ownedPerks;
+        this.stats.maxHealth = 100;
+        this.stats.health = 100;
+        this.stats.maxStamina = 100;
+        this.stats.stamina = 100;
         this.stats.revives++;
         this.quickReviveDowned = false;
         this.currentWeaponIndex = Math.min(this.downedPreviousWeaponIndex, this.weapons.length - 1);
         this.stance = 'stand';
+        this.stats.stance = 'stand';
         this.stats.isProne = false;
+        this.stats.isCrouching = false;
+        this.currentStanceOffset = 0;
         this.position.y = 1.8;
         this.buildWeaponViewModel();
+        soundEngine.stopHeartbeat();
         soundEngine.playPowerOn();
-      } else if (this.isMouseDown && this.getCurrentSlot()?.weapon.id === 'm1911') {
-        this.shoot(onShootBullet, isInstantKillActive);
+      } else {
+        // Strictly enforce downed crawl posture while recovering
+        this.stance = 'prone';
+        this.stats.stance = 'prone';
+        this.stats.isProne = true;
+        this.stats.isCrouching = false;
+        this.stats.isSprinting = false;
+        this.stats.isSliding = false;
+        this.stats.isDiving = false;
+        this.stats.isAiming = false;
+        this.stats.isKnifing = false;
+        this.isRightMouseDown = false;
+        this.slideTimer = 0;
+        this.diveTimer = 0;
+        this.slideCameraRoll = 0;
+        this.diveCameraPitch = 0;
+
+        if (this.isMouseDown && this.getCurrentSlot()?.weapon.id === 'm1911') {
+          this.shoot(onShootBullet, isInstantKillActive);
+        }
       }
     }
 
@@ -689,10 +736,10 @@ export class PlayerController {
 
     const isMoving = isW || isS || isA || isD;
     const hasStaminUp = this.ownedPerks.has('staminup');
-    const isSprintKey = !!this.keys['ShiftLeft'] || !!this.keys['ShiftRight'] || !!this.keys['Shift'];
+    const isSprintKey = !this.stats.isDowned && (!!this.keys['ShiftLeft'] || !!this.keys['ShiftRight'] || !!this.keys['Shift']);
 
-    // If player starts sprinting while crouched or prone, auto-stand with realistic transition delay
-    if (isSprintKey && isMoving && this.stance !== 'stand' && this.stance !== 'slide' && this.stance !== 'dive') {
+    // If player starts sprinting while crouched or prone, auto-stand with realistic transition delay (DISABLED WHEN DOWNED)
+    if (!this.stats.isDowned && isSprintKey && isMoving && this.stance !== 'stand' && this.stance !== 'slide' && this.stance !== 'dive') {
       if (this.stanceCooldown <= 0) {
         const prev = this.stance;
         this.stance = 'stand';
@@ -701,8 +748,8 @@ export class PlayerController {
       }
     }
 
-    // Stamina Regeneration & Sprint
-    if (isSprintKey && isMoving && !this.isRightMouseDown && this.stance === 'stand' && this.stanceCooldown <= 0 && (this.stats.stamina > 10 || hasStaminUp)) {
+    // Stamina Regeneration & Sprint (DISABLED WHEN DOWNED)
+    if (!this.stats.isDowned && isSprintKey && isMoving && !this.isRightMouseDown && this.stance === 'stand' && this.stanceCooldown <= 0 && (this.stats.stamina > 10 || hasStaminUp)) {
       this.stats.isSprinting = true;
       this.stats.isAiming = false;
       if (!hasStaminUp) {
@@ -713,8 +760,8 @@ export class PlayerController {
       this.stats.stamina = Math.min(this.stats.maxStamina, this.stats.stamina + delta * 35);
     }
 
-    // Jump handling
-    const isJumpKey = !!this.keys['Space'] || !!this.keys[' '];
+    // Jump handling (DISABLED WHEN DOWNED)
+    const isJumpKey = !this.stats.isDowned && (!!this.keys['Space'] || !!this.keys[' ']);
     if (isJumpKey && this.isGrounded) {
       if (this.stance === 'slide') {
         // Slide-Jump momentum boost
@@ -794,7 +841,9 @@ export class PlayerController {
 
       // Calculate standard speeds according to stance
       let speed = this.walkSpeed;
-      if (this.stance === 'stand') {
+      if (this.stats.isDowned) {
+        speed = 0.95; // Downed crawl speed
+      } else if (this.stance === 'stand') {
         speed = this.stats.isSprinting ? this.sprintSpeed : this.walkSpeed;
       } else if (this.stance === 'crouch') {
         speed = this.crouchSpeed;
@@ -802,7 +851,7 @@ export class PlayerController {
         speed = this.proneSpeed;
       }
 
-      if (hasStaminUp) speed *= 1.15;
+      if (!this.stats.isDowned && hasStaminUp) speed *= 1.15;
       if (this.stats.isAiming) speed *= 0.6;
 
       // Movement Direction Calculation
@@ -817,7 +866,7 @@ export class PlayerController {
         moveDir.applyEuler(new THREE.Euler(0, this.yaw, 0, 'YXZ'));
         this.velocity.x = moveDir.x * speed;
         this.velocity.z = moveDir.z * speed;
-        const bobFactor = this.stance === 'prone' ? 4 : this.stance === 'crouch' ? 6 : this.stats.isSprinting ? 14 : 9;
+        const bobFactor = this.stats.isDowned ? 3 : this.stance === 'prone' ? 4 : this.stance === 'crouch' ? 6 : this.stats.isSprinting ? 14 : 9;
         this.bobTime += delta * bobFactor;
       } else {
         this.velocity.x *= 0.6;
@@ -852,12 +901,12 @@ export class PlayerController {
     // Stance eye height offset calculation with smooth transition curves
     let targetStanceOffset = 0;
     let lerpRate = 10.0;
-    if (this.stance === 'crouch') {
-      targetStanceOffset = -0.6;
-      lerpRate = 11.0;
-    } else if (this.stance === 'prone') {
+    if (this.stats.isDowned || this.stance === 'prone') {
       targetStanceOffset = -1.25;
       lerpRate = 7.5; // Natural gradual physical drop to floor
+    } else if (this.stance === 'crouch') {
+      targetStanceOffset = -0.6;
+      lerpRate = 11.0;
     } else if (this.stance === 'slide') {
       targetStanceOffset = -0.75;
       lerpRate = 14.0;
@@ -928,22 +977,42 @@ export class PlayerController {
     this.position.y = nextBaseY + this.currentStanceOffset;
 
     // Sync stats
-    this.stats.stance = this.stance;
-    this.stats.isCrouching = this.stance === 'crouch';
-    this.stats.isProne = this.stance === 'prone';
-    this.stats.isSliding = this.stance === 'slide';
-    this.stats.isDiving = this.stance === 'dive';
+    if (this.stats.isDowned) {
+      this.stance = 'prone';
+      this.stats.stance = 'prone';
+      this.stats.isCrouching = false;
+      this.stats.isProne = true;
+      this.stats.isSliding = false;
+      this.stats.isDiving = false;
+      this.stats.isSprinting = false;
+      this.stats.isAiming = false;
+    } else {
+      this.stats.stance = this.stance;
+      this.stats.isCrouching = this.stance === 'crouch';
+      this.stats.isProne = this.stance === 'prone';
+      this.stats.isSliding = this.stance === 'slide';
+      this.stats.isDiving = this.stance === 'dive';
+    }
 
-    // Update Camera Orientation with slide camera roll & dive pitch tilt
+    // Recoil and firing bloom exponential decay
     this.recoilPitch *= 0.85;
     this.recoilYaw *= 0.85;
+    this.firingBloom *= Math.exp(-12.0 * delta);
+
+    // Sync crosshair data to stats
+    this.stats.firingBloom = this.firingBloom;
+    this.stats.movementSpeed = Math.hypot(this.velocity.x, this.velocity.z);
+    this.stats.isGrounded = this.isGrounded;
+
     const finalPitch = Math.max(-Math.PI / 2.1, Math.min(Math.PI / 2.1, this.pitch + this.recoilPitch + this.diveCameraPitch));
     const finalYaw = this.yaw + this.recoilYaw;
+    const downedRoll = this.stats.isDowned ? 0.22 : 0;
+    const finalRoll = this.slideCameraRoll + downedRoll;
 
-    this.camera.quaternion.setFromEuler(new THREE.Euler(finalPitch, finalYaw, this.slideCameraRoll, 'YXZ'));
+    this.camera.quaternion.setFromEuler(new THREE.Euler(finalPitch, finalYaw, finalRoll, 'YXZ'));
 
     // Aim Down Sights (ADS)
-    this.stats.isAiming = this.isRightMouseDown && !this.stats.isSprinting && !this.stats.isKnifing && !this.isDrinkingPerk && this.stance !== 'slide' && this.stance !== 'dive';
+    this.stats.isAiming = !this.stats.isDowned && this.isRightMouseDown && !this.stats.isSprinting && !this.stats.isKnifing && !this.isDrinkingPerk && this.stance !== 'slide' && this.stance !== 'dive';
     const targetFov = this.stats.isAiming ? this.baseFov - 20 : (this.stance === 'slide' || this.stance === 'dive') ? this.baseFov + 5 : this.baseFov;
     this.camera.fov += (targetFov - this.camera.fov) * 0.2;
     this.camera.updateProjectionMatrix();
@@ -1066,8 +1135,9 @@ export class PlayerController {
         targetRotZ = Math.sin(t * Math.PI) * (Math.PI / 12);
       }
 
-      const bobX = Math.cos(this.bobTime * 0.5) * (this.stats.isAiming ? 0.002 : 0.015);
-      const bobY = Math.sin(this.bobTime) * (this.stats.isAiming ? 0.003 : 0.02);
+      const isMoving = Math.hypot(this.velocity.x, this.velocity.z) > 0.1 && this.isGrounded;
+      const bobX = isMoving ? Math.cos(this.bobTime * 0.5) * (this.stats.isAiming ? 0.0006 : 0.015) : 0;
+      const bobY = isMoving ? Math.sin(this.bobTime) * (this.stats.isAiming ? 0.0008 : 0.02) : 0;
 
       weaponModel.position.x += (restingX + bobX - weaponModel.position.x) * 0.25;
       weaponModel.position.y += (restingY + bobY - weaponModel.position.y) * 0.25;
@@ -1190,13 +1260,14 @@ export class PlayerController {
     const fireInterval = (1 / slot.weapon.fireRate) * (hasDoubleTap ? 0.75 : 1.0);
     this.fireCooldown = fireInterval;
 
-    // Recoil kickback
+    // Recoil kickback and firing bloom
     const recoilMultiplier = this.stats.isAiming ? 0.45 : 1.0;
     this.recoilPitch = Math.min(0.12, this.recoilPitch + 0.028 * recoilMultiplier);
     this.recoilYaw = Math.max(
       -0.025,
       Math.min(0.025, this.recoilYaw + (Math.random() - 0.5) * 0.018 * recoilMultiplier)
     );
+    this.firingBloom = Math.min(1.0, this.firingBloom + (slot.weapon.modelType === 'shotgun' ? 0.65 : 0.28) * recoilMultiplier);
 
     // Muzzle Flash
     this.muzzleFlashLight.intensity = 2.5;

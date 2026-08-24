@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { PerkId, PlayerStats, PointNotification, PowerUpType, WeaponSlot } from '../types';
 import { PERKS_CATALOG } from '../game/perksData';
 import { Shield, Zap, Crosshair as CrosshairIcon, HeartPulse, Activity, Flame, User } from 'lucide-react';
+import { Crosshair } from './Crosshair';
 
 interface HUDProps {
   round: number;
@@ -10,11 +11,13 @@ interface HUDProps {
   currentWeaponSlot?: WeaponSlot;
   interactPrompt: string | null;
   pointNotifications: PointNotification[];
-  hitmarker: { active: boolean; isHeadshot: boolean };
+  hitmarker: { active: boolean; isHeadshot: boolean; isKill?: boolean };
   nukeFlash: boolean;
   activePowerUps: Record<PowerUpType, number>;
   isDogRound: boolean;
   powerOn: boolean;
+  ownedPerks?: PerkId[];
+  isTargetInCrosshair?: boolean;
 }
 
 const PERK_ICONS: Record<PerkId, any> = {
@@ -74,6 +77,8 @@ export const HUD: React.FC<HUDProps> = ({
   activePowerUps,
   isDogRound,
   powerOn,
+  ownedPerks,
+  isTargetInCrosshair,
 }) => {
   // Blood vignette intensity based on missing health
   const healthPercent = Math.max(0, stats.health / stats.maxHealth);
@@ -163,28 +168,12 @@ export const HUD: React.FC<HUDProps> = ({
       </div>
 
       {/* 4. Center Reticle & Dynamic Crosshair */}
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 flex items-center justify-center pointer-events-none">
-        {/* Minimalist 4-Bar Crosshair */}
-        <div className={`relative w-8 h-8 transition-transform duration-75 ${stats.isAiming ? 'scale-50 opacity-30' : 'scale-100 opacity-80'}`}>
-          <div className="absolute top-0 left-1/2 -translate-x-1/2 w-0.5 h-3 bg-white/80 shadow-sm" />
-          <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-0.5 h-3 bg-white/80 shadow-sm" />
-          <div className="absolute left-0 top-1/2 -translate-y-1/2 h-0.5 w-3 bg-white/80 shadow-sm" />
-          <div className="absolute right-0 top-1/2 -translate-y-1/2 h-0.5 w-3 bg-white/80 shadow-sm" />
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-1 h-1 bg-white/90 rounded-full" />
-        </div>
-
-        {/* Tactical Hitmarker Overlay */}
-        {hitmarker.active && (
-          <div
-            className={`absolute w-8 h-8 flex items-center justify-center pointer-events-none ${
-              hitmarker.isHeadshot ? 'text-red-500 scale-125' : 'text-white scale-100'
-            }`}
-          >
-            <div className="absolute w-6 h-0.5 bg-current rotate-45 shadow-[0_0_4px_currentColor]" />
-            <div className="absolute w-6 h-0.5 bg-current -rotate-45 shadow-[0_0_4px_currentColor]" />
-          </div>
-        )}
-      </div>
+      <Crosshair
+        stats={stats}
+        currentWeaponSlot={currentWeaponSlot}
+        isTargetInCrosshair={isTargetInCrosshair}
+        hitmarker={hitmarker}
+      />
 
       {/* 5. Center-Bottom: Interactive Prompt Box (Professional Polish Style) */}
       {interactPrompt && (
@@ -312,7 +301,7 @@ export const HUD: React.FC<HUDProps> = ({
 
           <div className="flex gap-1.5 items-center">
             {Array.from(PERKS_CATALOG ? Object.values(PERKS_CATALOG) : []).map((perk) => {
-              const hasPerk = stats && (window as any).__playerPerks?.has(perk.id);
+              const hasPerk = stats && ((ownedPerks && ownedPerks.includes(perk.id)) || (window as any).__playerPerks?.has(perk.id));
               if (!hasPerk) return null; // BO3 only shows perks you actually have
               const Icon = PERK_ICONS[perk.id as PerkId] || Shield;
               return (

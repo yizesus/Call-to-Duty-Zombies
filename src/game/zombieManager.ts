@@ -518,6 +518,45 @@ export class ZombieManager {
     mesh.position.y = this.getFloorY(mesh.position.x, mesh.position.z);
   }
 
+  public repelZombiesFrom(
+    origin: THREE.Vector3,
+    radius: number,
+    pushDistance: number,
+    colliders: THREE.Box3[]
+  ) {
+    for (const z of this.zombies) {
+      const zPos = z.mesh.position;
+      const dx = zPos.x - origin.x;
+      const dz = zPos.z - origin.z;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < radius * radius) {
+        const dist = Math.max(0.01, Math.sqrt(distSq));
+        let dirX = dx / dist;
+        let dirZ = dz / dist;
+        if (dist < 0.1) {
+          const angle = (z.id * 1.618) % (Math.PI * 2);
+          dirX = Math.cos(angle);
+          dirZ = Math.sin(angle);
+        }
+
+        // Cancel any pending attacks
+        z.isAttacking = false;
+        z.attackPending = false;
+        z.attackWindupTimer = 0;
+        z.attackAnimationTimer = 0;
+        z.attackCooldown = 3.0;
+
+        // Push away with wall collision
+        const pushAmount = Math.max(1.8, pushDistance * (1 - dist / radius));
+        const zRadius = z.isDog ? 0.35 : 0.38;
+        this.moveWithWallCollision(z.mesh, dirX * pushAmount, dirZ * pushAmount, colliders, zRadius);
+
+        // Turn away from player
+        z.mesh.lookAt(z.mesh.position.x + dirX, z.mesh.position.y, z.mesh.position.z + dirZ);
+      }
+    }
+  }
+
   public update(
     delta: number,
     playerPos: THREE.Vector3,
@@ -526,7 +565,8 @@ export class ZombieManager {
     doors: DoorInstance[],
     spawnPoints: THREE.Vector3[],
     onZombieAttackPlayer: (damage: number) => void,
-    onRoundComplete: (round: number, isDogRound: boolean, dropPosition: THREE.Vector3 | null) => void
+    onRoundComplete: (round: number, isDogRound: boolean, dropPosition: THREE.Vector3 | null) => void,
+    isQuickReviveActive: boolean = false
   ) {
     // Spawning pacing logic
     if (this.isRoundActive && this.zombiesSpawnedSoFar < this.totalZombiesInRound) {
@@ -702,7 +742,7 @@ export class ZombieManager {
         }
       }
 
-      if (blockedByBarrier) {
+      if (blockedByBarrier && !isQuickReviveActive) {
         // Tear down plank
         if (z.attackCooldown <= 0) {
           blockedByBarrier.planks--;
@@ -715,10 +755,48 @@ export class ZombieManager {
           z.isAttacking = true;
         }
       } else {
-        // Navigate towards player or waypoint
+        // Navigate towards player, away from player (Quick Revive), or waypoint
         let waypoint = new THREE.Vector3(targetPos.x, targetPos.y - 1.8, targetPos.z);
         
-        if (!isTargetingBarrier) {
+        if (isQuickReviveActive) {
+          // When Quick Revive is active, zombies stay away from the player
+          const zombieZone = this.getZone(zMesh.position);
+          const pZone = this.getZone(playerPos);
+          
+          const away = new THREE.Vector3(zMesh.position.x - playerPos.x, 0, zMesh.position.z - playerPos.z);
+          const distToPlayer = away.length();
+          if (distToPlayer < 0.05) {
+            const angle = (z.id * 1.618) % (Math.PI * 2);
+            away.set(Math.cos(angle), 0, Math.sin(angle));
+          } else {
+            away.normalize();
+          }
+
+          if (zombieZone === pZone) {
+            waypoint.set(
+              zMesh.position.x + away.x * 12,
+              zMesh.position.y,
+              zMesh.position.z + away.z * 12
+            );
+          } else {
+            // Stay away from player's room
+            if (zombieZone === 'courtyard' && (pZone === 'spawn' || pZone === 'balcony')) {
+              waypoint.set(0, zMesh.position.y, 40); // Flee deep into Courtyard
+            } else if (zombieZone === 'spawn' && (pZone === 'courtyard' || pZone === 'lab')) {
+              waypoint.set(0, zMesh.position.y, -12); // Flee deep into Spawn
+            } else if (zombieZone === 'lab' && (pZone === 'courtyard' || pZone === 'spawn' || pZone === 'balcony')) {
+              waypoint.set(-30, zMesh.position.y, 40); // Flee deep into Lab
+            } else if (zombieZone === 'balcony') {
+              waypoint.set(-10, zMesh.position.y, -22); // Flee far on balcony
+            } else {
+              waypoint.set(
+                zMesh.position.x + away.x * 12,
+                zMesh.position.y,
+                zMesh.position.z + away.z * 12
+              );
+            }
+          }
+        } else if (!isTargetingBarrier) {
           const zombieZone = this.getZone(zMesh.position);
           const pZone = this.getZone(playerPos);
           if (zombieZone !== pZone) {
@@ -776,8 +854,8 @@ export class ZombieManager {
 
           zMesh.lookAt(zMesh.position.x + dirToWaypoint.x, zMesh.position.y, zMesh.position.z + dirToWaypoint.z);
 
-          // Attack player if within 3D swipe range (1.8 units to account for height differences slightly)
-          if (realDistToPlayer < 1.8 && !isTargetingBarrier) {
+          // Attack player if within 3D swipe range (1.8 units) ONLY when Quick Revive is NOT active
+          if (!isQuickReviveActive && realDistToPlayer < 1.8 && !isTargetingBarrier) {
             if (z.attackCooldown <= 0 && z.attackWindupTimer <= 0) {
               z.attackWindupTimer = 0.45;
               z.attackPending = true;
@@ -801,8 +879,9 @@ export class ZombieManager {
 
             // Move forward with wall collision
             const zRadius = z.isDog ? 0.35 : 0.38;
-            const moveX = dirToWaypoint.x * z.speed * delta;
-            const moveZ = dirToWaypoint.z * z.speed * delta;
+            const currentSpeed = isQuickReviveActive ? Math.max(z.speed * 1.1, 2.2) : z.speed;
+            const moveX = dirToWaypoint.x * currentSpeed * delta;
+            const moveZ = dirToWaypoint.z * currentSpeed * delta;
             this.moveWithWallCollision(zMesh, moveX, moveZ, colliders, zRadius);
           }
         }

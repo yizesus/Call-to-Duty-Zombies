@@ -97,6 +97,9 @@ export interface PlayerStats {
   isSliding: boolean;
   isDiving: boolean;
   isDrinkingPerk: boolean;
+  firingBloom?: number;
+  movementSpeed?: number;
+  isGrounded?: boolean;
 }
 
 export interface ZombieInstance {

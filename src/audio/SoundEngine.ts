@@ -135,7 +135,7 @@ class SoundEngine {
   }
 
   // --- HITMARKER ---
-  public playHitmarker(isHeadshot: boolean = false) {
+  public playHitmarker(isHeadshot: boolean = false, isKill: boolean = false) {
     if (!this.ctx || !this.sfxGain) this.init();
     if (!this.ctx || !this.sfxGain) return;
 
@@ -145,10 +145,10 @@ class SoundEngine {
     const gain = this.ctx.createGain();
     
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(isHeadshot ? 1800 : 1250, now);
-    osc.frequency.exponentialRampToValueAtTime(isHeadshot ? 2400 : 800, now + 0.06);
+    osc.frequency.setValueAtTime(isHeadshot || isKill ? 1800 : 1250, now);
+    osc.frequency.exponentialRampToValueAtTime(isHeadshot || isKill ? 2400 : 800, now + 0.06);
 
-    gain.gain.setValueAtTime(isHeadshot ? 0.45 : 0.3, now);
+    gain.gain.setValueAtTime(isKill ? 0.55 : isHeadshot ? 0.45 : 0.3, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
 
     osc.connect(gain);
@@ -159,6 +159,12 @@ class SoundEngine {
     if (isHeadshot) {
       // Crunchy skull pop layer
       this.playTone(320, 'sine', 0.08, 0.4);
+    }
+
+    if (isKill) {
+      // Solid kill confirmation low-end punch & second crisp tick
+      this.playTone(180, 'triangle', 0.07, 0.45, now);
+      this.playTone(2200, 'sine', 0.04, 0.35, now + 0.03);
     }
   }
 
