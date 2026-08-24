@@ -1098,7 +1098,7 @@ export class ZombieManager {
           zMesh.lookAt(zMesh.position.x + dirToWaypoint.x, zMesh.position.y, zMesh.position.z + dirToWaypoint.z);
 
           // Attack player if within 3D swipe range (1.8 units)
-          if (realDistToPlayer < 1.8 && !isTargetingBarrier) {
+          if (realDistToPlayer < 2.0 && !isTargetingBarrier) {
             if (z.attackCooldown <= 0 && z.attackWindupTimer <= 0) {
               z.attackWindupTimer = 0.45;
               z.attackPending = true;

@@ -916,8 +916,8 @@ export function buildNachtDerUntotenMap(scene: THREE.Scene): MapData {
   const barrierSpawnWest = addBarricadeWindow(-12, 1.05, 0, Math.PI / 2, 2.4, 2.4);
 
   // Central Support Pillars in Spawn Room
-  const pillar1 = addWall(1.4, 4.0, 1.4, -4, 2.25, -3, bunkerWallMat);
-  const pillar2 = addWall(1.4, 4.0, 1.4, -4, 2.25, 3, bunkerWallMat);
+  const pillar1 = addWall(1.4, 4.5, 1.4, -4, 2.10, -3, bunkerWallMat);
+  const pillar2 = addWall(1.4, 4.5, 1.4, -4, 2.10, 3, bunkerWallMat);
 
   // Sandbag fortifications around pillar 1
   for (let s = 0; s < 3; s++) {
@@ -939,14 +939,14 @@ export function buildNachtDerUntotenMap(scene: THREE.Scene): MapData {
   scene.add(crate3);
 
   // Dividing Wall between Spawn Room & Help Room (X = 10)
-  addWall(0.6, 4.0, 10, 10, 2.25, -7);
-  addWall(0.6, 4.0, 10, 10, 2.25, 7);
+  addWall(0.6, 4.5, 10, 10, 2.10, -7);
+  addWall(0.6, 4.5, 10, 10, 2.10, 7);
   addWall(0.6, 1.3, 4, 10, 3.85, 0); // Arch above door
 
   // Door 101: "HELP ROOM DOOR" (Cost: 1000 PTS)
   const helpDoorGroup = new THREE.Group();
   const helpDoorMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(0.3, 3.2, 3.8),
+    new THREE.BoxGeometry(0.3, 3.2, 4.8),
     new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.85, roughness: 0.35 })
   );
   helpDoorMesh.position.set(10, 1.6, 0);
@@ -968,7 +968,7 @@ export function buildNachtDerUntotenMap(scene: THREE.Scene): MapData {
     isUnlocked: false,
     mesh: helpDoorGroup,
     boundingBox: { minX: 9.6, maxX: 10.4, minZ: -1.9, maxZ: 1.9, minY: 0, maxY: 4.5 },
-    openOffset: { x: 0, y: 0, z: 3.6 },
+    openOffset: { x: 0, y: 0, z: 7.0 },
     collider: door101Collider,
   });
 
@@ -1059,7 +1059,7 @@ export function buildNachtDerUntotenMap(scene: THREE.Scene): MapData {
     isUnlocked: false,
     mesh: debris1Group,
     boundingBox: { minX: -9.9, maxX: -7.1, minZ: -4.2, maxZ: -2.2, minY: 2.0, maxY: 6.5 },
-    openOffset: { x: 0, y: -6.0, z: 0 },
+    openOffset: { x: 0, y: -7.0, z: 0 },
     collider: door102Collider,
   });
 
@@ -1093,7 +1093,7 @@ export function buildNachtDerUntotenMap(scene: THREE.Scene): MapData {
     isUnlocked: false,
     mesh: debris2Group,
     boundingBox: { minX: 24.1, maxX: 26.9, minZ: 2.2, maxZ: 4.2, minY: 2.0, maxY: 6.5 },
-    openOffset: { x: 0, y: -6.0, z: 0 },
+    openOffset: { x: 0, y: -8.0, z: 0 },
     collider: door103Collider,
   });
 
@@ -1208,7 +1208,7 @@ export function buildNachtDerUntotenMap(scene: THREE.Scene): MapData {
 
   // Upstairs Wall Buys
   addWallBuy(105, 'stg44', 31.6, 6.5, -4, -Math.PI / 2); // STG-44 on East Wall
-  addWallBuy(106, 'galil', 10, 6.5, -11.6, 0); // Galil on North Wall
+  addWallBuy(106, 'galil', 19, 6.5, -11.6, 0); // Galil on North Wall
   addWallBuy(107, 'trenchgun', 4, 6.5, 11.6, Math.PI); // Trench Gun on South Wall
 
   // ==========================================
@@ -1693,7 +1693,7 @@ export function buildNachtDerUntotenMap(scene: THREE.Scene): MapData {
   // 8. POWER SWITCH (Help Room South Wall)
   // ==========================================
   const powerGroup = new THREE.Group();
-  powerGroup.position.set(24, 1.8, 11.6);
+  powerGroup.position.set(18, 1.8, 11.6);
   powerGroup.rotation.y = Math.PI;
 
   const switchBackBox = new THREE.Mesh(
@@ -1723,8 +1723,9 @@ export function buildNachtDerUntotenMap(scene: THREE.Scene): MapData {
     mesh: powerGroup,
     leverMesh,
     isOn: false,
-    position: new THREE.Vector3(24, 1.8, 11.6),
+    position: new THREE.Vector3(18, 1.8, 11.6),
   };
+  
 
   // ==========================================
   // 9. PERK-A-COLA VENDING MACHINES
