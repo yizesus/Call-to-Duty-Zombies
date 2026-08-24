@@ -99,7 +99,11 @@ export default function App() {
       {isLoading && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/95 text-white">
           <div className="w-full max-w-md px-8 text-center font-mono">
-            <div className="mb-3 text-xs tracking-[0.35em] text-orange-400">DER RIESE // INITIALIZING</div>
+            <div className="mb-3 text-xs tracking-[0.35em] text-orange-400">
+              {settings.selectedMap === 'nacht_der_untoten'
+                ? 'NACHT DER UNTOTEN // INITIALIZING'
+                : 'DER RIESE // INITIALIZING'}
+            </div>
             <div className="mb-6 text-3xl font-bold tracking-widest">LOADING MAP</div>
             <div className="h-1.5 overflow-hidden bg-zinc-800">
               <div

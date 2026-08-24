@@ -31,33 +31,31 @@ export const Crosshair: React.FC<CrosshairProps> = ({
   const isWunderwaffe = modelType === 'wonder';
   const isShotgun = modelType === 'shotgun';
 
-  // Base spread in pixels
-  let baseSpread = 12;
-  if (isShotgun) baseSpread = 22;
-  else if (modelType === 'smg') baseSpread = 13;
-  else if (modelType === 'rifle') baseSpread = 11;
-  else if (modelType === 'lmg') baseSpread = 15;
-  else if (modelType === 'revolver') baseSpread = 11;
-  else if (isRaygun) baseSpread = 14;
-  else if (isWunderwaffe) baseSpread = 13;
+  // Base spread in pixels mapped directly from weapon stats
+  const weaponSpread = weapon?.spread ?? 0.02;
+  const baseSpread = isShotgun
+    ? 24
+    : Math.max(9, Math.min(26, Math.round(weaponSpread * 600)));
+  const papMult = isPap ? 0.80 : 1.0;
 
   // Stance Spread Multiplier
   let stanceMult = 1.0;
-  if (stats.stance === 'prone' || stats.isProne) stanceMult = 0.55;
-  else if (stats.stance === 'crouch' || stats.isCrouching) stanceMult = 0.75;
+  if (stats.stance === 'prone' || stats.isProne) stanceMult = weapon?.proneRecoilMultiplier ?? 0.40;
+  else if (stats.stance === 'crouch' || stats.isCrouching) stanceMult = weapon?.crouchRecoilMultiplier ?? 0.65;
   else if (stats.stance === 'slide' || stats.isSliding) stanceMult = 1.45;
-  else if (stats.stance === 'dive' || stats.isDiving) stanceMult = 1.6;
+  else if (stats.stance === 'dive' || stats.isDiving) stanceMult = 1.65;
 
   // Movement speed modifier (0 to 1+)
   const moveSpeed = stats.movementSpeed ?? (stats.isSprinting ? 6.5 : 0);
-  const moveMult = 1.0 + Math.min(1.2, (moveSpeed / 6.0) * (stats.isSprinting ? 1.6 : 0.8));
+  const moveMult = 1.0 + Math.min(1.25, (moveSpeed / 6.0) * (stats.isSprinting ? 1.4 : 0.75));
 
   // In-air / Jump spread modifier
-  const airMult = stats.isGrounded === false ? 1.75 : 1.0;
+  const airMult = stats.isGrounded === false ? 2.2 : 1.0;
 
-  // Firing recoil bloom spread expansion (0 to 1)
+  // Firing recoil bloom spread expansion (0 to 1.8)
   const firingBloom = stats.firingBloom ?? 0;
-  const bloomPixels = firingBloom * (isShotgun ? 22 : 14);
+  const maxBloomMult = weapon?.maxBloomSpread ?? 3.0;
+  const bloomPixels = firingBloom * (baseSpread * (maxBloomMult - 1.0) * 0.85);
 
   // Reloading spread modifier
   const reloadMult = stats.isReloading ? 1.25 : 1.0;
@@ -67,7 +65,7 @@ export const Crosshair: React.FC<CrosshairProps> = ({
 
   // Calculate final dynamic gap in pixels from center
   const calculatedGap = Math.round(
-    (baseSpread * stanceMult * moveMult * airMult * reloadMult * downedMult) + bloomPixels
+    (baseSpread * papMult * stanceMult * moveMult * airMult * reloadMult * downedMult) + bloomPixels
   );
 
   // Aim Down Sights (ADS) State:

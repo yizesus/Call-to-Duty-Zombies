@@ -36,9 +36,15 @@ export class PlayerController {
   public downedTimer: number = 0;
   public quickReviveDowned: boolean = false;
   public onQuickReviveTriggered: ((pos: THREE.Vector3) => void) | null = null;
-  private downedPreviousWeaponIndex = 0;
+  private savedWeaponsBeforeDowned: WeaponSlot[] | null = null;
+  private savedWeaponIndexBeforeDowned: number = 0;
   public mouseSensitivity: number = 0.0022;
   public baseFov: number = 75;
+  public mapId: string = 'der_riese';
+
+  public setMap(mapId: string) {
+    this.mapId = mapId;
+  }
 
   // Movement physics
   public isGrounded: boolean = true;
@@ -75,6 +81,10 @@ export class PlayerController {
   public recoilPitch: number = 0;
   public recoilYaw: number = 0;
   public firingBloom: number = 0;
+  public consecutiveShots: number = 0;
+  public sprayTimer: number = 0;
+  public weaponModelKickZ: number = 0;
+  public weaponModelKickPitch: number = 0;
   private bobTime: number = 0;
   private timeSinceDamage: number = 0;
 
@@ -183,7 +193,8 @@ export class PlayerController {
     this.firingBloom = 0;
     this.downedTimer = 0;
     this.quickReviveDowned = false;
-    this.downedPreviousWeaponIndex = 0;
+    this.savedWeaponsBeforeDowned = null;
+    this.savedWeaponIndexBeforeDowned = 0;
     this.ownedPerks.clear();
     (window as any).__playerPerks = this.ownedPerks;
     this.isDrinkingPerk = false;
@@ -387,6 +398,7 @@ export class PlayerController {
     const existing = this.weapons.find((w) => w.weapon.id === weapon.id);
     if (existing) {
       existing.reserveAmmo = existing.isPackAPunched ? weapon.papMaxReserveAmmo : weapon.maxReserveAmmo;
+      soundEngine.playPurchase();
       return;
     }
 
@@ -516,6 +528,11 @@ export class PlayerController {
     for (const slot of this.weapons) {
       slot.reserveAmmo = slot.isPackAPunched ? slot.weapon.papMaxReserveAmmo : slot.weapon.maxReserveAmmo;
     }
+    if (this.savedWeaponsBeforeDowned) {
+      for (const slot of this.savedWeaponsBeforeDowned) {
+        slot.reserveAmmo = slot.isPackAPunched ? slot.weapon.papMaxReserveAmmo : slot.weapon.maxReserveAmmo;
+      }
+    }
     this.stats.grenades = this.stats.maxGrenades;
   }
 
@@ -532,8 +549,16 @@ export class PlayerController {
     this.reloadTotalTime = reloadDuration;
 
     soundEngine.playReload('mag_out');
-    setTimeout(() => soundEngine.playReload('mag_in'), reloadDuration * 500);
-    setTimeout(() => soundEngine.playReload('slide_pull'), reloadDuration * 850);
+    setTimeout(() => {
+      if (this.stats.isReloading) {
+        soundEngine.playReload('mag_in');
+      }
+    }, reloadDuration * 500);
+    setTimeout(() => {
+      if (this.stats.isReloading) {
+        soundEngine.playReload('slide_pull');
+      }
+    }, reloadDuration * 850);
   }
 
   public knife() {
@@ -590,7 +615,45 @@ export class PlayerController {
       this.stats.downedTimer = 15;
       this.downedTimer = 15;
       this.quickReviveDowned = true;
-      this.downedPreviousWeaponIndex = this.currentWeaponIndex;
+
+      // Save previous weapon inventory & current index so they can be restored upon reviving
+      this.savedWeaponsBeforeDowned = this.weapons.map((slot) => ({
+        weapon: slot.weapon,
+        isPackAPunched: slot.isPackAPunched,
+        currentMag: slot.currentMag,
+        reserveAmmo: slot.reserveAmmo,
+      }));
+      this.savedWeaponIndexBeforeDowned = this.currentWeaponIndex;
+
+      // Check if player already possessed an M1911 (or Pack-a-Punched Mustang & Sally)
+      const ownedM1911 = this.weapons.find((slot) => slot.weapon.id === 'm1911');
+      const isPapM1911 = ownedM1911 ? ownedM1911.isPackAPunched : false;
+      const initialMag =
+        ownedM1911 && ownedM1911.currentMag > 0
+          ? ownedM1911.currentMag
+          : isPapM1911
+          ? WEAPONS_CATALOG.m1911.papMagazineSize
+          : WEAPONS_CATALOG.m1911.magazineSize;
+      const initialReserve = ownedM1911
+        ? ownedM1911.reserveAmmo
+        : isPapM1911
+        ? WEAPONS_CATALOG.m1911.papMaxReserveAmmo
+        : WEAPONS_CATALOG.m1911.maxReserveAmmo;
+
+      // While downed: strictly equipped with ONLY the M1911 pistol
+      this.weapons = [
+        {
+          weapon: WEAPONS_CATALOG.m1911,
+          isPackAPunched: isPapM1911,
+          currentMag: initialMag,
+          reserveAmmo: initialReserve,
+        },
+      ];
+      this.currentWeaponIndex = 0;
+      this.reloadTimer = 0;
+      this.reloadTotalTime = 0;
+      this.stats.isReloading = false;
+
       this.stance = 'prone';
       this.stats.stance = 'prone';
       this.stats.isProne = true;
@@ -606,8 +669,6 @@ export class PlayerController {
       this.slideCameraRoll = 0;
       this.diveCameraPitch = 0;
       this.currentStanceOffset = -1.25;
-      const pistolIndex = this.weapons.findIndex((slot) => slot.weapon.id === 'm1911');
-      this.currentWeaponIndex = pistolIndex >= 0 ? pistolIndex : 0;
       this.buildWeaponViewModel();
       soundEngine.playExplosion(false);
       this.onQuickReviveTriggered?.(this.position.clone());
@@ -656,13 +717,32 @@ export class PlayerController {
         this.stats.stamina = 100;
         this.stats.revives++;
         this.quickReviveDowned = false;
-        this.currentWeaponIndex = Math.min(this.downedPreviousWeaponIndex, this.weapons.length - 1);
+
+        // Restore weapons back to what the player owned before getting downed
+        if (this.savedWeaponsBeforeDowned && this.savedWeaponsBeforeDowned.length > 0) {
+          // If the player had an M1911 in their saved loadout, sync any ammo spent during last stand
+          const downedM1911Slot = this.weapons[0];
+          if (downedM1911Slot && downedM1911Slot.weapon.id === 'm1911') {
+            const savedM1911 = this.savedWeaponsBeforeDowned.find((slot) => slot.weapon.id === 'm1911');
+            if (savedM1911) {
+              savedM1911.currentMag = downedM1911Slot.currentMag;
+              savedM1911.reserveAmmo = downedM1911Slot.reserveAmmo;
+            }
+          }
+          this.weapons = this.savedWeaponsBeforeDowned;
+          this.currentWeaponIndex = Math.min(this.savedWeaponIndexBeforeDowned, this.weapons.length - 1);
+          this.savedWeaponsBeforeDowned = null;
+        }
+
         this.stance = 'stand';
         this.stats.stance = 'stand';
         this.stats.isProne = false;
         this.stats.isCrouching = false;
         this.currentStanceOffset = 0;
         this.position.y = 1.8;
+        this.reloadTimer = 0;
+        this.reloadTotalTime = 0;
+        this.stats.isReloading = false;
         this.buildWeaponViewModel();
         soundEngine.stopHeartbeat();
         soundEngine.playPowerOn();
@@ -877,19 +957,47 @@ export class PlayerController {
     // Gravity
     this.velocity.y -= this.gravity * delta;
 
-    // Ground check (floor at y = 1.8 in spawn, smooth stairs ramp, balcony at y = 6.3)
+    // Ground check (floor at y = 1.8 in spawn, smooth stairs ramp, balcony/upstairs at y = 6.3)
     let nextBaseY = this.position.y - this.currentStanceOffset + this.velocity.y * delta;
     let floorY = 1.8;
 
-    // Stairs ramp: x between 2.0 and 6.0, z from -12.0 down to -21.0
-    if (this.position.x >= 2.0 && this.position.x <= 6.0 && this.position.z <= -12.0 && this.position.z >= -21.0) {
-      const t = (-12.0 - this.position.z) / 9.0;
-      floorY = 1.8 + Math.max(0, Math.min(1, t)) * 4.5;
-    } else if (
-      (this.position.z < -21.0 && this.position.x >= -18.0 && this.position.x <= 6.0) ||
-      (this.position.z <= -12.0 && this.position.x >= -18.0 && this.position.x <= 2.0)
-    ) {
-      floorY = 6.3; // Balcony elevation
+    if (this.mapId === 'nacht_der_untoten') {
+      // Spawn stairs: x between -10.5 and -6.5, z from -11.5 up to -3.0
+      if (this.position.x >= -10.5 && this.position.x <= -6.5 && this.position.z >= -11.5 && this.position.z <= -3.0) {
+        const t = (this.position.z - (-11.0)) / 8.0;
+        floorY = 1.8 + Math.max(0, Math.min(1, t)) * 4.5;
+      }
+      // Help stairs: x between 23.5 and 27.5, z from 3.0 up to 11.5
+      else if (this.position.x >= 23.5 && this.position.x <= 27.5 && this.position.z >= 3.0 && this.position.z <= 11.5) {
+        const t = (11.0 - this.position.z) / 8.0;
+        floorY = 1.8 + Math.max(0, Math.min(1, t)) * 4.5;
+      }
+      // Upstairs floor: x between -12 and 32, z between -12 and 12
+      else if (
+        this.position.x >= -12.0 &&
+        this.position.x <= 32.0 &&
+        this.position.z >= -12.0 &&
+        this.position.z <= 12.0 &&
+        (this.position.y - this.currentStanceOffset >= 3.8)
+      ) {
+        // Central Floor hole overlooking the ground bunker (railings around 0 to 20, -6 to 6)
+        if (this.position.x > 0.0 && this.position.x < 20.0 && this.position.z > -6.0 && this.position.z < 6.0) {
+          floorY = 1.8; // Fall down to ground floor
+        } else {
+          floorY = 6.3; // Upstairs floor elevation
+        }
+      }
+    } else {
+      // Stairs ramp: x between 2.0 and 6.0, z from -12.0 down to -21.0
+      if (this.position.x >= 2.0 && this.position.x <= 6.0 && this.position.z <= -12.0 && this.position.z >= -21.0) {
+        const t = (-12.0 - this.position.z) / 9.0;
+        floorY = 1.8 + Math.max(0, Math.min(1, t)) * 4.5;
+      } else if (
+        (this.position.z < -21.0 && this.position.x >= -18.0 && this.position.x <= 6.0) ||
+        (this.position.z <= -12.0 && this.position.x >= -18.0 && this.position.x <= 2.0)
+      ) {
+        floorY = 6.3; // Balcony elevation
+      }
     }
 
     if (nextBaseY <= floorY) {
@@ -994,10 +1102,23 @@ export class PlayerController {
       this.stats.isDiving = this.stance === 'dive';
     }
 
-    // Recoil and firing bloom exponential decay
-    this.recoilPitch *= 0.85;
-    this.recoilYaw *= 0.85;
-    this.firingBloom *= Math.exp(-12.0 * delta);
+    // Recoil and firing bloom exponential decay with weapon-specific recovery rate
+    const currentActiveSlot = this.getCurrentSlot();
+    const recoverySpeed = (currentActiveSlot?.weapon.recoilRecovery ?? 15) * (currentActiveSlot?.isPackAPunched ? 1.35 : 1.0);
+    const recoilDecay = Math.exp(-recoverySpeed * delta);
+    this.recoilPitch *= recoilDecay;
+    this.recoilYaw *= recoilDecay;
+    this.firingBloom *= Math.exp(-7.5 * delta);
+
+    // Consecutive spray shot tracking decay when not firing
+    this.sprayTimer += delta;
+    if (this.sprayTimer > 0.20) {
+      this.consecutiveShots = Math.max(0, this.consecutiveShots - delta * 12.0);
+    }
+
+    // View model punch recoil decay
+    this.weaponModelKickZ *= Math.exp(-22.0 * delta);
+    this.weaponModelKickPitch *= Math.exp(-20.0 * delta);
 
     // Sync crosshair data to stats
     this.stats.firingBloom = this.firingBloom;
@@ -1141,9 +1262,9 @@ export class PlayerController {
 
       weaponModel.position.x += (restingX + bobX - weaponModel.position.x) * 0.25;
       weaponModel.position.y += (restingY + bobY - weaponModel.position.y) * 0.25;
-      weaponModel.position.z += (restingZ - weaponModel.position.z) * 0.25;
+      weaponModel.position.z += (restingZ + this.weaponModelKickZ - weaponModel.position.z) * 0.35;
 
-      weaponModel.rotation.x += (targetRotX - weaponModel.rotation.x) * 0.2;
+      weaponModel.rotation.x += (targetRotX - this.weaponModelKickPitch - weaponModel.rotation.x) * 0.35;
       weaponModel.rotation.z += (targetRotZ - weaponModel.rotation.z) * 0.2;
     }
 
@@ -1163,6 +1284,17 @@ export class PlayerController {
           slot.currentMag += toAdd;
           slot.reserveAmmo -= toAdd;
         }
+      }
+    } else if (
+      !this.stats.isKnifing &&
+      !this.isDrinkingPerk &&
+      this.fireCooldown <= 0 &&
+      (!this.stats.isDowned || this.getCurrentSlot()?.weapon.id === 'm1911')
+    ) {
+      // Auto-reload when ammo goes to 0 and reserve ammo is available
+      const slot = this.getCurrentSlot();
+      if (slot && slot.currentMag <= 0 && slot.reserveAmmo > 0) {
+        this.reload();
       }
     }
 
@@ -1260,14 +1392,69 @@ export class PlayerController {
     const fireInterval = (1 / slot.weapon.fireRate) * (hasDoubleTap ? 0.75 : 1.0);
     this.fireCooldown = fireInterval;
 
-    // Recoil kickback and firing bloom
-    const recoilMultiplier = this.stats.isAiming ? 0.45 : 1.0;
-    this.recoilPitch = Math.min(0.12, this.recoilPitch + 0.028 * recoilMultiplier);
-    this.recoilYaw = Math.max(
-      -0.025,
-      Math.min(0.025, this.recoilYaw + (Math.random() - 0.5) * 0.018 * recoilMultiplier)
-    );
-    this.firingBloom = Math.min(1.0, this.firingBloom + (slot.weapon.modelType === 'shotgun' ? 0.65 : 0.28) * recoilMultiplier);
+    // Stance modifiers for recoil and accuracy
+    let stanceRecoilMult = 1.0;
+    let stanceSpreadMult = 1.0;
+    if (this.stance === 'prone' || this.stats.isProne) {
+      stanceRecoilMult = slot.weapon.proneRecoilMultiplier ?? 0.40;
+      stanceSpreadMult = 0.40;
+    } else if (this.stance === 'crouch' || this.stats.isCrouching) {
+      stanceRecoilMult = slot.weapon.crouchRecoilMultiplier ?? 0.65;
+      stanceSpreadMult = 0.65;
+    } else if (this.stance === 'slide' || this.stance === 'dive') {
+      stanceRecoilMult = 1.35;
+      stanceSpreadMult = 1.45;
+    }
+
+    // Aim Down Sights (ADS) modifiers
+    const isAiming = this.stats.isAiming && !this.stats.isDowned;
+    const adsRecoilMult = isAiming ? 0.45 : 1.0;
+    const adsSpreadMult = isAiming ? (slot.weapon.adsSpreadMultiplier ?? 0.15) : 1.0;
+
+    // Pack-a-Punch stability & recoil dampening
+    const papRecoilMult = slot.isPackAPunched ? 0.75 : 1.0;
+    const papSpreadMult = slot.isPackAPunched ? 0.80 : 1.0;
+
+    // Double Tap perk recoil compensation
+    const doubleTapRecoilMult = hasDoubleTap ? 0.88 : 1.0;
+
+    // Total Recoil Impulse
+    const totalRecoilMult = stanceRecoilMult * adsRecoilMult * papRecoilMult * doubleTapRecoilMult;
+
+    // Track consecutive spray shots
+    this.consecutiveShots++;
+    this.sprayTimer = 0;
+
+    // Consecutive shot spray escalation (escalates kick and spread during sustained fire)
+    const sprayRamp = 1.0 + Math.min(1.4, (this.consecutiveShots - 1) * 0.08);
+
+    // 1. True Permanent Pitch Climb: Pushes actual camera pitch up, requiring active mouse pull-down!
+    const baseClimb = slot.weapon.recoilClimbPermanent ?? 0.015;
+    const permanentClimb = baseClimb * totalRecoilMult * sprayRamp;
+    this.pitch = Math.max(-Math.PI / 2.1, Math.min(Math.PI / 2.1, this.pitch + permanentClimb));
+
+    // 2. Horizontal Spray Drift & Pattern Shake:
+    const baseHorizClimb = slot.weapon.recoilClimbHorizontal ?? 0.003;
+    const patternWave = Math.sin(this.consecutiveShots * 0.85);
+    const horizClimb = (baseHorizClimb * 1.6 * patternWave + (Math.random() - 0.5) * baseHorizClimb * 1.2) * totalRecoilMult;
+    this.yaw += horizClimb;
+
+    // 3. Elastic Visual Camera Punch (Spring recoil that bounces)
+    const baseKick = slot.weapon.recoilKick ?? 0.030;
+    const baseHoriz = slot.weapon.recoilHorizontal ?? 0.015;
+    this.recoilPitch = Math.min(0.24, this.recoilPitch + baseKick * totalRecoilMult * sprayRamp);
+    const horizJitter = (Math.random() - 0.5) * 2 * baseHoriz * totalRecoilMult * sprayRamp;
+    this.recoilYaw = Math.max(-0.065, Math.min(0.065, this.recoilYaw + horizJitter));
+
+    // 4. View Model Recoil Kickback
+    const kickImpulse = (slot.weapon.modelType === 'revolver' ? 0.085 : slot.weapon.modelType === 'shotgun' ? 0.075 : 0.045) * (isAiming ? 0.45 : 1.0) * (slot.isPackAPunched ? 0.8 : 1.0);
+    this.weaponModelKickZ = Math.min(0.15, this.weaponModelKickZ + kickImpulse);
+    this.weaponModelKickPitch = Math.min(0.30, this.weaponModelKickPitch + kickImpulse * 2.4);
+
+    // 5. Continuous Firing Bloom Accumulation
+    const bloomPerShot = slot.weapon.bloomPerShot ?? 0.18;
+    const bloomIncrement = bloomPerShot * (isAiming ? 0.40 : 1.0) * (slot.isPackAPunched ? 0.75 : 1.0) * stanceRecoilMult * sprayRamp;
+    this.firingBloom = Math.min(1.8, this.firingBloom + bloomIncrement);
 
     // Muzzle Flash
     this.muzzleFlashLight.intensity = 2.5;
@@ -1279,18 +1466,36 @@ export class PlayerController {
       soundEngine.playGunshot(slot.weapon.modelType);
     }
 
-    // Calculate bullet trajectory with spread
+    // Dynamic Bullet Accuracy & Dispersion Calculation:
     const pelletCount = slot.weapon.pellets || 1;
     const baseDamage = slot.isPackAPunched ? slot.weapon.papDamage : slot.weapon.damage;
     const totalDamage = hasDoubleTap ? baseDamage * 2 : baseDamage;
 
+    // First-shot precision vs continuous fire dispersion
+    const horizontalSpeed = Math.hypot(this.velocity.x, this.velocity.z);
+    const isSettledFirstShot = this.consecutiveShots <= 1 && this.firingBloom < 0.08 && this.isGrounded && horizontalSpeed < 1.2;
+    const firstShotMult = isSettledFirstShot ? (slot.weapon.firstShotAccuracyMultiplier ?? 0.20) : 1.0;
+
+    // Movement speed spread factor
+    const moveRatio = Math.min(1.0, horizontalSpeed / this.sprintSpeed);
+    const movementSpreadFactor = 1.0 + moveRatio * (isAiming ? 0.55 : 1.45);
+
+    // Airborne / Jump penalty
+    const airSpreadFactor = !this.isGrounded ? 2.2 : 1.0;
+
+    // Rapid Fire Recoil Bloom Factor
+    const maxBloomFactor = slot.weapon.maxBloomSpread ?? 3.0;
+    const bloomSpreadFactor = 1.0 + (this.firingBloom * (maxBloomFactor - 1.0)) * (isSettledFirstShot ? 0.1 : 1.0);
+
+    // Final Effective Spread Radius (in radians)
+    const effectiveSpread = slot.weapon.spread * adsSpreadMult * stanceSpreadMult * movementSpreadFactor * airSpreadFactor * bloomSpreadFactor * papSpreadMult * firstShotMult;
+
     for (let p = 0; p < pelletCount; p++) {
-      const horizontalSpeed = Math.hypot(this.velocity.x, this.velocity.z);
-      const movementAmount = Math.min(1, horizontalSpeed / this.sprintSpeed);
-      const movementSpread = 1 + movementAmount * (this.stats.isAiming ? 0.75 : 1.5);
-      const spread = slot.weapon.spread * movementSpread * (this.stats.isAiming ? 0.4 : 1);
-      const spreadX = (Math.random() - 0.5) * spread;
-      const spreadY = (Math.random() - 0.5) * spread;
+      // Uniform circular distribution
+      const angle = Math.random() * Math.PI * 2;
+      const radius = Math.sqrt(Math.random()) * effectiveSpread;
+      const spreadX = Math.cos(angle) * radius;
+      const spreadY = Math.sin(angle) * radius;
 
       const direction = new THREE.Vector3(spreadX, spreadY, -1).applyQuaternion(this.camera.quaternion).normalize();
       const raycaster = new THREE.Raycaster(this.position.clone(), direction, 0.1, slot.weapon.range);

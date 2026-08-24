@@ -272,6 +272,16 @@ class SoundEngine {
     this.playNoise(0.2, 1400, 0.4);
   }
 
+  public playZombieVaultWindow() {
+    if (!this.ctx || !this.sfxGain) this.init();
+    if (!this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+    // Wood scramble / vault thump and guttural heave
+    this.playTone(85, 'triangle', 0.22, 0.4, now);
+    this.playNoise(0.15, 600, 0.35);
+    this.playZombieGroan(true);
+  }
+
   public playHellhoundBark() {
     if (!this.ctx || !this.sfxGain) this.init();
     if (!this.ctx || !this.sfxGain) return;

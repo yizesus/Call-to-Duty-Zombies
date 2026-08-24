@@ -484,3 +484,306 @@ export function createWeapon3DModel(weapon: WeaponData, isPackAPunched = false):
   root.scale.set(1.4, 1.4, 1.4);
   return root;
 }
+
+/**
+ * Creates a stylized 3D Chalk Weapon Outline Model for Wall Buys,
+ * matching the iconic Call of Duty: Black Ops Zombies chalk look.
+ */
+export function createChalkWeapon3DModel(weapon: WeaponData): THREE.Group {
+  const root = new THREE.Group();
+
+  // Authentic Black Ops Chalk Materials
+  const chalkWhite = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    roughness: 0.96,
+    metalness: 0.02,
+    emissive: 0xffffff,
+    emissiveIntensity: 0.22,
+  });
+
+  const chalkCyan = new THREE.MeshStandardMaterial({
+    color: 0xe0f2fe,
+    roughness: 0.92,
+    metalness: 0.0,
+    emissive: 0x38bdf8,
+    emissiveIntensity: 0.28,
+  });
+
+  const chalkShadow = new THREE.MeshStandardMaterial({
+    color: 0x94a3b8,
+    roughness: 0.98,
+    metalness: 0.0,
+    emissive: 0x64748b,
+    emissiveIntensity: 0.08,
+  });
+
+  switch (weapon.id) {
+    case 'olympia': {
+      // Olympia Double-Barrel Break-Action Shotgun Chalk Model
+      const barrelL = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.78, 12), chalkWhite);
+      barrelL.rotation.x = Math.PI / 2;
+      barrelL.position.set(-0.03, 0.05, -0.39);
+      root.add(barrelL);
+
+      const barrelR = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.78, 12), chalkCyan);
+      barrelR.rotation.x = Math.PI / 2;
+      barrelR.position.set(0.03, 0.05, -0.39);
+      root.add(barrelR);
+
+      const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, 0.24), chalkWhite);
+      receiver.position.set(0, 0.04, 0.06);
+      root.add(receiver);
+
+      const stock = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.16, 0.38), chalkShadow);
+      stock.position.set(0, -0.06, 0.34);
+      stock.rotation.x = -0.12;
+      root.add(stock);
+
+      const foregrip = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.075, 0.26), chalkShadow);
+      foregrip.position.set(0, 0.01, -0.22);
+      root.add(foregrip);
+
+      const triggerGuard = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.01, 6, 12, Math.PI), chalkCyan);
+      triggerGuard.position.set(0, -0.04, 0.06);
+      triggerGuard.rotation.y = Math.PI / 2;
+      root.add(triggerGuard);
+      break;
+    }
+
+    case 'm14': {
+      // M14 Semi-Auto Battle Rifle Chalk Model
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.75, 12), chalkWhite);
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(0, 0.06, -0.62);
+      root.add(barrel);
+
+      const frontSight = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.06, 0.04), chalkCyan);
+      frontSight.position.set(0, 0.1, -0.92);
+      root.add(frontSight);
+
+      const gasTube = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.45, 10), chalkShadow);
+      gasTube.rotation.x = Math.PI / 2;
+      gasTube.position.set(0, 0.02, -0.5);
+      root.add(gasTube);
+
+      const upperHeatShield = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.07, 0.42), chalkShadow);
+      upperHeatShield.position.set(0, 0.08, -0.32);
+      root.add(upperHeatShield);
+
+      const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.13, 0.46), chalkWhite);
+      receiver.position.set(0, 0.05, -0.04);
+      root.add(receiver);
+
+      const mag = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.28, 0.095), chalkCyan);
+      mag.position.set(0, -0.16, -0.08);
+      mag.rotation.x = 0.15;
+      root.add(mag);
+
+      const stock = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.15, 0.42), chalkShadow);
+      stock.position.set(0, -0.06, 0.36);
+      stock.rotation.x = -0.14;
+      root.add(stock);
+      break;
+    }
+
+    case 'mp40': {
+      // MP40 Submachine Gun Chalk Model
+      const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.58, 14), chalkWhite);
+      upper.rotation.x = Math.PI / 2;
+      upper.position.set(0, 0.06, -0.15);
+      root.add(upper);
+
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.38, 12), chalkCyan);
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(0, 0.06, -0.58);
+      root.add(barrel);
+
+      const frontSightHood = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.008, 6, 12), chalkCyan);
+      frontSightHood.position.set(0, 0.08, -0.72);
+      frontSightHood.rotation.y = Math.PI / 2;
+      root.add(frontSightHood);
+
+      const magWell = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.09, 0.08), chalkWhite);
+      magWell.position.set(0, -0.02, -0.15);
+      root.add(magWell);
+
+      const straightMag = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.38, 0.06), chalkCyan);
+      straightMag.position.set(0, -0.22, -0.15);
+      root.add(straightMag);
+
+      const grip = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.2, 0.085), chalkShadow);
+      grip.position.set(0, -0.1, 0.08);
+      grip.rotation.x = -0.3;
+      root.add(grip);
+
+      const underfolderStock = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.035, 0.38), chalkShadow);
+      underfolderStock.position.set(0, 0.02, 0.29);
+      root.add(underfolderStock);
+      break;
+    }
+
+    case 'trenchgun': {
+      // Trench Gun Pump-Action Combat Shotgun Chalk Model
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.88, 14), chalkWhite);
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(0, 0.06, -0.44);
+      root.add(barrel);
+
+      const magTube = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.7, 12), chalkShadow);
+      magTube.rotation.x = Math.PI / 2;
+      magTube.position.set(0, -0.01, -0.38);
+      root.add(magTube);
+
+      const pump = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.046, 0.26, 12), chalkCyan);
+      pump.rotation.x = Math.PI / 2;
+      pump.position.set(0, -0.01, -0.38);
+      root.add(pump);
+
+      const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.14, 0.32), chalkWhite);
+      receiver.position.set(0, 0.03, 0.07);
+      root.add(receiver);
+
+      const stock = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, 0.4), chalkShadow);
+      stock.position.set(0, -0.07, 0.37);
+      stock.rotation.x = -0.15;
+      root.add(stock);
+      break;
+    }
+
+    case 'stg44': {
+      // STG-44 Assault Rifle Chalk Model
+      const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.14, 0.54), chalkWhite);
+      receiver.position.set(0, 0.05, -0.05);
+      root.add(receiver);
+
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.54, 12), chalkCyan);
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(0, 0.06, -0.52);
+      root.add(barrel);
+
+      const gasTube = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.36, 12), chalkShadow);
+      gasTube.rotation.x = Math.PI / 2;
+      gasTube.position.set(0, 0.11, -0.42);
+      root.add(gasTube);
+
+      const curvedMag = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.36, 0.095), chalkCyan);
+      curvedMag.position.set(0, -0.19, -0.15);
+      curvedMag.rotation.x = 0.25;
+      root.add(curvedMag);
+
+      const grip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, 0.085), chalkShadow);
+      grip.position.set(0, -0.09, 0.06);
+      grip.rotation.x = -0.3;
+      root.add(grip);
+
+      const woodStock = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.16, 0.38), chalkShadow);
+      woodStock.position.set(0, -0.02, 0.38);
+      woodStock.rotation.x = -0.1;
+      root.add(woodStock);
+      break;
+    }
+
+    case 'galil': {
+      // Galil Assault Rifle Chalk Model
+      const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.13, 0.58), chalkWhite);
+      receiver.position.set(0, 0.05, -0.04);
+      root.add(receiver);
+
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.58, 12), chalkWhite);
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(0, 0.05, -0.57);
+      root.add(barrel);
+
+      const flashHider = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.028, 0.09, 8), chalkCyan);
+      flashHider.rotation.x = Math.PI / 2;
+      flashHider.position.set(0, 0.05, -0.87);
+      root.add(flashHider);
+
+      const handguard = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.12, 0.3), chalkShadow);
+      handguard.position.set(0, 0.04, -0.4);
+      root.add(handguard);
+
+      const curvedMag = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.34, 0.09), chalkCyan);
+      curvedMag.position.set(0, -0.17, -0.13);
+      curvedMag.rotation.x = 0.22;
+      root.add(curvedMag);
+
+      const grip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, 0.085), chalkShadow);
+      grip.position.set(0, -0.09, 0.1);
+      grip.rotation.x = -0.28;
+      root.add(grip);
+
+      const skeletonStock = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.14, 0.4), chalkCyan);
+      skeletonStock.position.set(0, 0.02, 0.4);
+      root.add(skeletonStock);
+      break;
+    }
+
+    case 'python': {
+      // Python .357 Revolver Chalk Model
+      const cylinder = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.16, 16), chalkCyan);
+      cylinder.rotation.x = Math.PI / 2;
+      cylinder.position.set(0, 0.05, -0.02);
+      root.add(cylinder);
+
+      const barrel = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.095, 0.5), chalkWhite);
+      barrel.position.set(0, 0.07, -0.34);
+      root.add(barrel);
+
+      const topRib = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.025, 0.46), chalkCyan);
+      topRib.position.set(0, 0.13, -0.32);
+      root.add(topRib);
+
+      const grip = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.28, 0.15), chalkShadow);
+      grip.position.set(0, -0.12, 0.1);
+      grip.rotation.x = -0.35;
+      root.add(grip);
+      break;
+    }
+
+    case 'm1911': {
+      // M1911 Pistol Chalk Model
+      const slide = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.1, 0.44), chalkWhite);
+      slide.position.set(0, 0.06, -0.06);
+      root.add(slide);
+
+      const barrelTip = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.06, 12), chalkCyan);
+      barrelTip.rotation.x = Math.PI / 2;
+      barrelTip.position.set(0, 0.08, -0.3);
+      root.add(barrelTip);
+
+      const grip = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.26, 0.14), chalkShadow);
+      grip.position.set(0, -0.1, 0.06);
+      grip.rotation.x = -0.22;
+      root.add(grip);
+      break;
+    }
+
+    default: {
+      // Default Battle Rifle Chalk Model
+      const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.13, 0.58), chalkWhite);
+      receiver.position.set(0, 0.05, -0.05);
+      root.add(receiver);
+
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.62, 12), chalkCyan);
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(0, 0.06, -0.55);
+      root.add(barrel);
+
+      const stock = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.16, 0.38), chalkShadow);
+      stock.position.set(0, -0.05, 0.38);
+      stock.rotation.x = -0.15;
+      root.add(stock);
+
+      const mag = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.28, 0.09), chalkCyan);
+      mag.position.set(0, -0.14, -0.1);
+      root.add(mag);
+      break;
+    }
+  }
+
+  // Scale to fit nicely onto the wall buy chalk outline
+  root.scale.set(1.15, 1.15, 1.15);
+  return root;
+}
+

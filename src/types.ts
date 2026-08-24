@@ -46,6 +46,17 @@ export interface WeaponData {
   range: number;
   pellets?: number; // for shotguns
   spread: number;
+  recoilKick?: number; // Vertical camera kick per shot (in radians)
+  recoilHorizontal?: number; // Horizontal random jitter
+  recoilClimbPermanent?: number; // True camera pitch climb per shot (requires active mouse pull-down control)
+  recoilClimbHorizontal?: number; // Horizontal spray drift bias per shot
+  recoilRecovery?: number; // Speed of recoil reset back to center
+  bloomPerShot?: number; // Spread expansion per shot
+  maxBloomSpread?: number; // Maximum multiplier for spread from rapid fire
+  adsSpreadMultiplier?: number; // Multiplier when aiming down sights
+  firstShotAccuracyMultiplier?: number; // First-shot settled accuracy multiplier
+  crouchRecoilMultiplier?: number; // Recoil multiplier when crouched
+  proneRecoilMultiplier?: number; // Recoil multiplier when prone
   isAutomatic: boolean;
   isEnergy?: boolean;
   bulletColor?: string;
@@ -118,6 +129,12 @@ export interface ZombieInstance {
   walkCycle: number;
   position: { x: number; y: number; z: number };
   targetBarrierId?: number;
+  isVaultingWindow?: boolean;
+  vaultProgress?: number;
+  vaultDuration?: number;
+  vaultStartPos?: { x: number; y: number; z: number };
+  vaultEndPos?: { x: number; y: number; z: number };
+  vaultBarrierId?: number;
 }
 
 export interface BarrierInstance {
@@ -128,6 +145,8 @@ export interface BarrierInstance {
   maxPlanks: number;
   mesh: any;
   plankMeshes: any[];
+  width?: number;
+  height?: number;
 }
 
 export interface WallBuyInstance {
@@ -136,6 +155,8 @@ export interface WallBuyInstance {
   position: { x: number; y: number; z: number };
   rotation: number;
   chalkMesh: any;
+  chalkModelMesh?: any;
+  chalkLight?: any;
   cost: number;
   ammoCost: number;
 }
@@ -148,6 +169,7 @@ export interface DoorInstance {
   mesh: any;
   boundingBox: { minX: number; maxX: number; minZ: number; maxZ: number; minY: number; maxY: number };
   openOffset: { x: number; y: number; z: number };
+  collider?: any;
 }
 
 export interface PerkMachineInstance {
@@ -213,6 +235,8 @@ export interface PointNotification {
   y: number;
 }
 
+export type MapId = 'der_riese' | 'nacht_der_untoten';
+
 export interface GameSettings {
   fov: number;
   mouseSensitivity: number;
@@ -224,4 +248,5 @@ export interface GameSettings {
   showMinimap: boolean;
   bloodEffects: boolean;
   bloom: boolean;
+  selectedMap?: MapId;
 }

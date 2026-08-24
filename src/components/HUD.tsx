@@ -122,16 +122,34 @@ export const HUD: React.FC<HUDProps> = ({
       </AnimatePresence>
 
       {stats.isDowned && (stats.downedTimer ?? 0) > 0 && (
-        <div
-          className="absolute inset-0 z-40 flex items-center justify-center bg-zinc-500/65"
-          style={{ backdropFilter: 'grayscale(1)' }}
-        >
-          <div className="text-center font-mono">
-            <div className="text-3xl font-black tracking-[0.25em] text-white">DOWNED</div>
-            <div className="mt-3 text-6xl font-bold text-white">
-              {Math.ceil(stats.downedTimer ?? 0)}
+        <div className="absolute top-8 sm:top-12 left-1/2 -translate-x-1/2 z-40 flex flex-col items-center pointer-events-none">
+          <div className="bg-black/85 backdrop-blur-md px-6 py-3 border border-red-500/50 rounded shadow-[0_0_30px_rgba(239,68,68,0.4)] flex flex-col items-center">
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping" />
+              <div className="text-xl sm:text-2xl font-black tracking-[0.25em] text-red-500 uppercase">
+                LAST STAND // DOWNED
+              </div>
             </div>
-            <div className="mt-2 text-xs tracking-[0.3em] text-zinc-200">QUICK REVIVE // RECOVERING</div>
+            <div className="flex items-center gap-3 mt-1">
+              <div className="text-3xl sm:text-4xl font-bold font-mono text-cyan-300">
+                {Math.ceil(stats.downedTimer ?? 0)}s
+              </div>
+              <div className="flex flex-col text-left">
+                <span className="text-[11px] font-black tracking-[0.2em] text-cyan-400 uppercase">
+                  QUICK REVIVE ACTIVE
+                </span>
+                <span className="text-[10px] tracking-wider text-zinc-400 uppercase">
+                  M1911 EQUIPPED • REVIVING SHORTLY
+                </span>
+              </div>
+            </div>
+            {/* Progress bar */}
+            <div className="w-56 h-1.5 bg-zinc-800 rounded-full mt-2 overflow-hidden border border-zinc-700">
+              <div
+                className="h-full bg-gradient-to-r from-cyan-500 to-emerald-400 transition-all duration-100 ease-linear"
+                style={{ width: `${Math.max(0, Math.min(100, (1 - (stats.downedTimer ?? 0) / 15) * 100))}%` }}
+              />
+            </div>
           </div>
         </div>
       )}
@@ -347,8 +365,14 @@ export const HUD: React.FC<HUDProps> = ({
       {/* 8. Bottom-Right: Weapon Arsenal (Ammo On Left, Grenades On Right, Above Weapon Name) */}
       {currentWeaponSlot && (
         <div className="absolute bottom-6 sm:bottom-8 right-6 sm:right-8 z-20 flex flex-col items-end gap-1.5">
-          {stats.stance && stats.stance !== 'stand' && (
-            <div className="flex justify-end w-full">
+          {/* Status Badges: Reloading / Stance */}
+          <div className="flex justify-end items-center gap-1.5 w-full">
+            {stats.isReloading && (
+              <span className="text-[10px] sm:text-xs font-black tracking-widest px-2 py-0.5 rounded-xs border uppercase shadow-md animate-pulse border-amber-500/60 bg-amber-950/80 text-amber-300 shadow-[0_0_10px_rgba(245,158,11,0.4)]">
+                RELOADING...
+              </span>
+            )}
+            {stats.stance && stats.stance !== 'stand' && (
               <span className={`text-[10px] sm:text-xs font-black tracking-widest px-2 py-0.5 rounded-xs border uppercase shadow-md animate-pulse ${
                 stats.stance === 'dive'
                   ? 'border-amber-400/60 bg-amber-950/80 text-amber-300 shadow-[0_0_10px_rgba(251,191,36,0.4)]'
@@ -358,8 +382,8 @@ export const HUD: React.FC<HUDProps> = ({
               }`}>
                 {stats.stance === 'dive' ? 'DOLPHIN DIVE' : stats.stance === 'slide' ? 'SLIDING' : stats.stance === 'crouch' ? 'CROUCHED' : 'PRONE'}
               </span>
-            </div>
-          )}
+            )}
+          </div>
 
           {/* Top Row: Ammo Counts (Mag / Reserve) on Left, Grenades on Right */}
           <div className="flex items-center gap-3.5 h-16 sm:h-20">

@@ -132,9 +132,18 @@ export const BO3ZombiesMenu: React.FC<BO3ZombiesMenuProps> = ({
   onStartGame,
 }) => {
   const [activeModal, setActiveModal] = useState<MenuModalType>('none');
-  const [selectedMap, setSelectedMap] = useState<MapInfo>(AVAILABLE_MAPS[0]);
+  const [selectedMap, setSelectedMap] = useState<MapInfo>(() => {
+    return AVAILABLE_MAPS.find((m) => m.id === settings.selectedMap) || AVAILABLE_MAPS[0];
+  });
   const [hoveredButton, setHoveredButton] = useState<string | null>('start');
   const [playerName] = useState<string>('GH_OS_T_141');
+
+  useEffect(() => {
+    const match = AVAILABLE_MAPS.find((m) => m.id === settings.selectedMap);
+    if (match) {
+      setSelectedMap(match);
+    }
+  }, [settings.selectedMap]);
 
   useEffect(() => {
     soundEngine.startMenuTheme();
@@ -472,6 +481,7 @@ export const BO3ZombiesMenu: React.FC<BO3ZombiesMenuProps> = ({
                     key={map.id}
                     onClick={() => {
                       setSelectedMap(map);
+                      onUpdateSettings({ selectedMap: map.id as any });
                       playSelect();
                     }}
                     className={`relative rounded-xs overflow-hidden border transition-all cursor-pointer flex flex-col ${

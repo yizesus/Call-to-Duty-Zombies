@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { BarrierInstance, DoorInstance, MysteryBoxInstance, PackAPunchInstance, PerkMachineInstance, WallBuyInstance } from '../types';
+import { BarrierInstance, DoorInstance, MysteryBoxInstance, PackAPunchInstance, PerkMachineInstance, WallBuyInstance, WeaponData } from '../types';
 import { WEAPONS_CATALOG } from './weaponsData';
 import { PERKS_CATALOG } from './perksData';
+import { buildNachtDerUntotenMap } from './nachtMapBuilder';
 
 export interface MapData {
   scene: THREE.Scene;
@@ -17,8 +18,15 @@ export interface MapData {
   electricTrap: { mesh: THREE.Group; switchMesh: THREE.Mesh; isActive: boolean; timer: number; boundingBox: THREE.Box3 };
 }
 
-// Procedural textures for realistic bunker surfaces
+// Procedural textures cache for realistic bunker surfaces
+const noiseTextureCache = new Map<string, THREE.CanvasTexture>();
+const chalkTextureCache = new Map<string, THREE.CanvasTexture>();
+
 function createNoiseTexture(color1: string, color2: string, size = 256): THREE.CanvasTexture {
+  const cacheKey = `${color1}_${color2}_${size}`;
+  if (noiseTextureCache.has(cacheKey)) {
+    return noiseTextureCache.get(cacheKey)!;
+  }
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -49,47 +57,297 @@ function createNoiseTexture(color1: string, color2: string, size = 256): THREE.C
   const texture = new THREE.CanvasTexture(canvas);
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
+  noiseTextureCache.set(cacheKey, texture);
   return texture;
 }
 
-function createChalkTexture(weaponName: string, cost: number): THREE.CanvasTexture {
+// Helper to draw textured rough chalk stroke
+function drawChalkStroke(
+  ctx: CanvasRenderingContext2D,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  width = 3.5,
+  color = '#ffffff',
+  alpha = 0.95
+) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.globalAlpha = alpha;
+
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  const midX = (x1 + x2) / 2 + (Math.random() - 0.5) * 2;
+  const midY = (y1 + y2) / 2 + (Math.random() - 0.5) * 2;
+  ctx.quadraticCurveTo(midX, midY, x2, y2);
+  ctx.stroke();
+
+  // Secondary faint chalk grain stroke
+  ctx.globalAlpha = alpha * 0.45;
+  ctx.beginPath();
+  ctx.moveTo(x1 + (Math.random() - 0.5) * 1.5, y1 + (Math.random() - 0.5) * 1.5);
+  ctx.lineTo(x2 + (Math.random() - 0.5) * 1.5, y2 + (Math.random() - 0.5) * 1.5);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * Creates pure 2D Black Ops Zombies style chalk drawing texture on the wall.
+ * Pure weapon silhouette chalk contour, cross-hatching, and chalk dust — with NO text.
+ */
+function createChalkTexture(weapon: WeaponData): THREE.CanvasTexture {
+  const cacheKey = weapon.id;
+  if (chalkTextureCache.has(cacheKey)) {
+    return chalkTextureCache.get(cacheKey)!;
+  }
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 256;
+  canvas.width = 1024;
+  canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = 'rgba(0,0,0,0)';
-  ctx.fillRect(0, 0, 512, 256);
+  ctx.clearRect(0, 0, 1024, 512);
 
+  // 1. Chalk Dust & Grunge Background Smudges
+  for (let i = 0; i < 280; i++) {
+    const x = 80 + Math.random() * 864;
+    const y = 80 + Math.random() * 352;
+    const r = Math.random() * 2.2 + 0.4;
+    ctx.fillStyle = Math.random() > 0.35 ? 'rgba(255, 255, 255, 0.25)' : 'rgba(186, 230, 253, 0.32)';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 2. Pure 2D Chalk Weapon Contour & Details (Centered around Y = 256)
+  ctx.save();
   ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(10, 10, 492, 236);
+  ctx.lineWidth = 4.0;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
 
-  // Weapon silhouette & text in white chalk style
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 36px monospace';
-  ctx.textAlign = 'center';
-  ctx.fillText(weaponName.toUpperCase(), 256, 70);
+  switch (weapon.id) {
+    case 'olympia': {
+      // Double barrel shotgun silhouette
+      const cy = 250;
+      // Dual Barrels
+      drawChalkStroke(ctx, 140, cy - 10, 520, cy - 10, 5.0, '#ffffff');
+      drawChalkStroke(ctx, 140, cy + 10, 520, cy + 10, 5.0, '#ffffff');
+      drawChalkStroke(ctx, 140, cy - 10, 140, cy + 10, 4.5, '#bae6fd');
+      // Rib between barrels
+      drawChalkStroke(ctx, 160, cy, 520, cy, 2.5, '#cbd5e1', 0.7);
+      // Wooden foregrip
+      drawChalkStroke(ctx, 330, cy + 10, 510, cy + 10, 4.0, '#ffffff');
+      drawChalkStroke(ctx, 330, cy + 34, 510, cy + 34, 4.0, '#ffffff');
+      drawChalkStroke(ctx, 330, cy + 10, 330, cy + 34, 4.0, '#ffffff');
+      for (let p = 350; p < 500; p += 16) {
+        drawChalkStroke(ctx, p, cy + 12, p + 8, cy + 32, 2.0, '#94a3b8', 0.6);
+      }
+      // Receiver
+      drawChalkStroke(ctx, 520, cy - 24, 610, cy - 24, 5.0, '#ffffff');
+      drawChalkStroke(ctx, 610, cy - 24, 610, cy + 32, 5.0, '#ffffff');
+      drawChalkStroke(ctx, 520, cy + 32, 610, cy + 32, 5.0, '#ffffff');
+      drawChalkStroke(ctx, 520, cy - 24, 520, cy + 32, 5.0, '#ffffff');
+      // Break lever
+      drawChalkStroke(ctx, 560, cy - 24, 550, cy - 42, 3.5, '#bae6fd');
+      // Trigger guard & trigger
+      drawChalkStroke(ctx, 570, cy + 32, 580, cy + 64, 3.5, '#bae6fd');
+      drawChalkStroke(ctx, 580, cy + 64, 620, cy + 64, 3.5, '#bae6fd');
+      drawChalkStroke(ctx, 620, cy + 64, 620, cy + 32, 3.5, '#bae6fd');
+      drawChalkStroke(ctx, 595, cy + 34, 592, cy + 54, 3.5, '#ffffff');
+      // Wooden Stock
+      drawChalkStroke(ctx, 610, cy - 20, 880, cy + 2, 5.0, '#ffffff');
+      drawChalkStroke(ctx, 610, cy + 32, 880, cy + 100, 5.0, '#ffffff');
+      drawChalkStroke(ctx, 880, cy + 2, 880, cy + 100, 6.0, '#ffffff');
+      // Stock cross-hatch shading
+      for (let h = 650; h < 860; h += 24) {
+        drawChalkStroke(ctx, h, cy + 10, h + 16, cy + 55, 2.0, '#94a3b8', 0.6);
+      }
+      break;
+    }
 
-  ctx.font = '28px monospace';
-  ctx.fillText(`[ ${cost} PTS ]`, 256, 120);
+    case 'm14': {
+      // M14 Rifle Silhouette
+      const cy = 240;
+      // Barrel & flash suppressor
+      drawChalkStroke(ctx, 120, cy - 4, 490, cy - 4, 4.0, '#ffffff');
+      drawChalkStroke(ctx, 120, cy + 8, 490, cy + 8, 4.0, '#ffffff');
+      drawChalkStroke(ctx, 120, cy - 4, 120, cy + 8, 4.0, '#bae6fd');
+      // Front sight tower
+      drawChalkStroke(ctx, 160, cy - 24, 160, cy - 4, 4.0, '#bae6fd');
+      // Gas cylinder & tube
+      drawChalkStroke(ctx, 230, cy + 14, 470, cy + 14, 3.0, '#94a3b8');
+      // Upper heat shield
+      drawChalkStroke(ctx, 330, cy - 14, 500, cy - 14, 3.5, '#ffffff');
+      drawChalkStroke(ctx, 330, cy - 14, 330, cy - 4, 3.5, '#ffffff');
+      // Receiver
+      drawChalkStroke(ctx, 490, cy - 22, 600, cy - 22, 5.0, '#ffffff');
+      drawChalkStroke(ctx, 600, cy - 22, 600, cy + 22, 5.0, '#ffffff');
+      drawChalkStroke(ctx, 490, cy + 22, 600, cy + 22, 5.0, '#ffffff');
+      // Box magazine (angled forward)
+      drawChalkStroke(ctx, 515, cy + 22, 495, cy + 105, 4.0, '#bae6fd');
+      drawChalkStroke(ctx, 560, cy + 22, 540, cy + 105, 4.0, '#bae6fd');
+      drawChalkStroke(ctx, 495, cy + 105, 540, cy + 105, 4.0, '#bae6fd');
+      // Magazine ridges
+      drawChalkStroke(ctx, 508, cy + 45, 550, cy + 45, 2.0, '#94a3b8', 0.6);
+      drawChalkStroke(ctx, 502, cy + 75, 544, cy + 75, 2.0, '#94a3b8', 0.6);
+      // Trigger guard & trigger
+      drawChalkStroke(ctx, 570, cy + 22, 580, cy + 54, 3.5, '#ffffff');
+      drawChalkStroke(ctx, 580, cy + 54, 615, cy + 54, 3.5, '#ffffff');
+      drawChalkStroke(ctx, 615, cy + 54, 615, cy + 22, 3.5, '#ffffff');
+      drawChalkStroke(ctx, 592, cy + 24, 590, cy + 45, 3.5, '#ffffff');
+      // Solid rifle stock
+      drawChalkStroke(ctx, 600, cy - 20, 890, cy + 10, 5.0, '#ffffff');
+      drawChalkStroke(ctx, 600, cy + 22, 890, cy + 95, 5.0, '#ffffff');
+      drawChalkStroke(ctx, 890, cy + 10, 890, cy + 95, 6.0, '#ffffff');
+      // Stock wood grain shading
+      for (let h = 650; h < 870; h += 28) {
+        drawChalkStroke(ctx, h, cy + 15, h + 16, cy + 60, 2.0, '#94a3b8', 0.6);
+      }
+      break;
+    }
 
-  ctx.font = '20px monospace';
-  ctx.fillStyle = '#e2e8f0';
-  ctx.fillText('PRESS [F] TO BUY', 256, 175);
-  ctx.fillText(`AMMO: ${Math.floor(cost / 2)} PTS`, 256, 210);
+    case 'mp40': {
+      // MP40 Submachine Gun Silhouette
+      const cy = 230;
+      // Barrel & resting bar
+      drawChalkStroke(ctx, 190, cy + 2, 420, cy + 2, 4.0, '#ffffff');
+      drawChalkStroke(ctx, 190, cy + 12, 420, cy + 12, 4.0, '#ffffff');
+      // Front sight hooded ring
+      drawChalkStroke(ctx, 220, cy - 14, 220, cy + 2, 3.5, '#bae6fd');
+      drawChalkStroke(ctx, 220, cy + 12, 420, cy + 20, 2.5, '#94a3b8');
+      // Cylindrical receiver & bolt slot
+      drawChalkStroke(ctx, 420, cy - 16, 630, cy - 16, 5.0, '#ffffff');
+      drawChalkStroke(ctx, 420, cy + 20, 630, cy + 20, 5.0, '#ffffff');
+      drawChalkStroke(ctx, 420, cy - 16, 420, cy + 20, 5.0, '#ffffff');
+      drawChalkStroke(ctx, 630, cy - 16, 630, cy + 20, 5.0, '#ffffff');
+      drawChalkStroke(ctx, 480, cy - 4, 570, cy - 4, 3.0, '#bae6fd'); // Bolt handle slot
+      // Long vertical straight magazine
+      drawChalkStroke(ctx, 445, cy + 20, 445, cy + 150, 4.5, '#bae6fd');
+      drawChalkStroke(ctx, 485, cy + 20, 485, cy + 150, 4.5, '#bae6fd');
+      drawChalkStroke(ctx, 445, cy + 150, 485, cy + 150, 4.5, '#bae6fd');
+      // Pistol grip
+      drawChalkStroke(ctx, 580, cy + 20, 560, cy + 110, 4.0, '#ffffff');
+      drawChalkStroke(ctx, 620, cy + 20, 600, cy + 110, 4.0, '#ffffff');
+      drawChalkStroke(ctx, 560, cy + 110, 600, cy + 110, 4.0, '#ffffff');
+      // Trigger guard
+      drawChalkStroke(ctx, 550, cy + 20, 560, cy + 50, 3.5, '#bae6fd');
+      drawChalkStroke(ctx, 560, cy + 50, 580, cy + 50, 3.5, '#bae6fd');
+      // Folding metal wire stock
+      drawChalkStroke(ctx, 630, cy + 2, 830, cy + 12, 3.5, '#bae6fd');
+      drawChalkStroke(ctx, 830, cy + 12, 855, cy + 65, 4.0, '#ffffff');
+      drawChalkStroke(ctx, 810, cy + 65, 855, cy + 65, 4.0, '#ffffff');
+      break;
+    }
+
+    case 'trenchgun': {
+      // Trench Gun Combat Shotgun Silhouette
+      const cy = 240;
+      // Barrel & perforated heat shield
+      drawChalkStroke(ctx, 140, cy - 8, 510, cy - 8, 4.5, '#ffffff');
+      drawChalkStroke(ctx, 140, cy + 8, 510, cy + 8, 4.5, '#ffffff');
+      // Tubular magazine
+      drawChalkStroke(ctx, 190, cy + 12, 510, cy + 12, 4.0, '#94a3b8');
+      drawChalkStroke(ctx, 190, cy + 24, 510, cy + 24, 4.0, '#94a3b8');
+      // Grooved pump action slide
+      drawChalkStroke(ctx, 290, cy + 10, 430, cy + 10, 3.5, '#bae6fd');
+      drawChalkStroke(ctx, 290, cy + 32, 430, cy + 32, 3.5, '#bae6fd');
+      drawChalkStroke(ctx, 290, cy + 10, 290, cy + 32, 3.5, '#bae6fd');
+      drawChalkStroke(ctx, 430, cy + 10, 430, cy + 32, 3.5, '#bae6fd');
+      for (let p = 310; p < 420; p += 18) {
+        drawChalkStroke(ctx, p, cy + 10, p, cy + 32, 2.2, '#ffffff');
+      }
+      // Receiver
+      drawChalkStroke(ctx, 510, cy - 20, 615, cy - 20, 5.0, '#ffffff');
+      drawChalkStroke(ctx, 615, cy - 20, 615, cy + 28, 5.0, '#ffffff');
+      drawChalkStroke(ctx, 510, cy + 28, 615, cy + 28, 5.0, '#ffffff');
+      drawChalkStroke(ctx, 510, cy - 20, 510, cy + 28, 5.0, '#ffffff');
+      // Trigger guard & trigger
+      drawChalkStroke(ctx, 580, cy + 28, 590, cy + 56, 3.5, '#bae6fd');
+      drawChalkStroke(ctx, 590, cy + 56, 625, cy + 56, 3.5, '#bae6fd');
+      drawChalkStroke(ctx, 625, cy + 56, 625, cy + 28, 3.5, '#bae6fd');
+      drawChalkStroke(ctx, 602, cy + 30, 600, cy + 48, 3.5, '#ffffff');
+      // Wood shotgun stock
+      drawChalkStroke(ctx, 615, cy - 18, 880, cy + 4, 5.0, '#ffffff');
+      drawChalkStroke(ctx, 615, cy + 28, 880, cy + 98, 5.0, '#ffffff');
+      drawChalkStroke(ctx, 880, cy + 4, 880, cy + 98, 6.0, '#ffffff');
+      for (let h = 660; h < 860; h += 26) {
+        drawChalkStroke(ctx, h, cy + 14, h + 14, cy + 58, 2.0, '#94a3b8', 0.6);
+      }
+      break;
+    }
+
+    case 'galil':
+    case 'stg44': {
+      // Assault Rifle Silhouette (Galil / STG-44)
+      const cy = 230;
+      // Barrel & front gas block
+      drawChalkStroke(ctx, 140, cy - 4, 460, cy - 4, 4.0, '#ffffff');
+      drawChalkStroke(ctx, 140, cy + 8, 460, cy + 8, 4.0, '#ffffff');
+      drawChalkStroke(ctx, 190, cy - 24, 190, cy - 4, 4.0, '#bae6fd');
+      // Handguard
+      drawChalkStroke(ctx, 310, cy - 14, 470, cy - 14, 4.0, '#ffffff');
+      drawChalkStroke(ctx, 310, cy + 18, 470, cy + 18, 4.0, '#ffffff');
+      drawChalkStroke(ctx, 310, cy - 14, 310, cy + 18, 4.0, '#ffffff');
+      for (let p = 330; p < 450; p += 20) {
+        drawChalkStroke(ctx, p, cy - 10, p, cy + 14, 2.0, '#94a3b8', 0.6);
+      }
+      // Receiver
+      drawChalkStroke(ctx, 470, cy - 22, 600, cy - 22, 5.0, '#ffffff');
+      drawChalkStroke(ctx, 600, cy - 22, 600, cy + 22, 5.0, '#ffffff');
+      drawChalkStroke(ctx, 470, cy + 22, 600, cy + 22, 5.0, '#ffffff');
+      // Curved Banana Magazine
+      drawChalkStroke(ctx, 490, cy + 22, 470, cy + 90, 4.0, '#bae6fd');
+      drawChalkStroke(ctx, 470, cy + 90, 495, cy + 140, 4.0, '#bae6fd');
+      drawChalkStroke(ctx, 535, cy + 22, 515, cy + 90, 4.0, '#bae6fd');
+      drawChalkStroke(ctx, 515, cy + 90, 540, cy + 140, 4.0, '#bae6fd');
+      drawChalkStroke(ctx, 495, cy + 140, 540, cy + 140, 4.0, '#bae6fd');
+      // Pistol Grip
+      drawChalkStroke(ctx, 580, cy + 22, 560, cy + 105, 4.0, '#ffffff');
+      drawChalkStroke(ctx, 615, cy + 22, 595, cy + 105, 4.0, '#ffffff');
+      drawChalkStroke(ctx, 560, cy + 105, 595, cy + 105, 4.0, '#ffffff');
+      // Stock
+      drawChalkStroke(ctx, 600, cy - 20, 870, cy + 4, 5.0, '#ffffff');
+      drawChalkStroke(ctx, 600, cy + 22, 870, cy + 85, 5.0, '#ffffff');
+      drawChalkStroke(ctx, 870, cy + 4, 870, cy + 85, 5.5, '#ffffff');
+      break;
+    }
+
+    default: {
+      // General battle rifle outline
+      const cy = 240;
+      drawChalkStroke(ctx, 160, cy - 4, 480, cy - 4, 4.0, '#ffffff');
+      drawChalkStroke(ctx, 160, cy + 8, 480, cy + 8, 4.0, '#ffffff');
+      drawChalkStroke(ctx, 480, cy - 20, 600, cy - 20, 5.0, '#ffffff');
+      drawChalkStroke(ctx, 600, cy - 20, 600, cy + 22, 5.0, '#ffffff');
+      drawChalkStroke(ctx, 480, cy + 22, 600, cy + 22, 5.0, '#ffffff');
+      drawChalkStroke(ctx, 500, cy + 22, 485, cy + 115, 4.0, '#bae6fd');
+      drawChalkStroke(ctx, 545, cy + 22, 530, cy + 115, 4.0, '#bae6fd');
+      drawChalkStroke(ctx, 485, cy + 115, 530, cy + 115, 4.0, '#bae6fd');
+      drawChalkStroke(ctx, 600, cy - 18, 880, cy + 6, 5.0, '#ffffff');
+      drawChalkStroke(ctx, 600, cy + 22, 880, cy + 90, 5.0, '#ffffff');
+      drawChalkStroke(ctx, 880, cy + 6, 880, cy + 90, 5.5, '#ffffff');
+      break;
+    }
+  }
+  ctx.restore();
 
   const texture = new THREE.CanvasTexture(canvas);
+  chalkTextureCache.set(cacheKey, texture);
   return texture;
 }
 
-export function buildZombiesMap(scene: THREE.Scene): MapData {
+export function buildDerRieseMap(scene: THREE.Scene): MapData {
   const colliders: THREE.Box3[] = [];
   const barriers: BarrierInstance[] = [];
   const doors: DoorInstance[] = [];
   const wallBuys: WallBuyInstance[] = [];
   const perkMachines: PerkMachineInstance[] = [];
   const spawnPoints: THREE.Vector3[] = [];
+
 
   // Textures & Shared Materials
   const floorTex = createNoiseTexture('#27272a', '#18181b');
@@ -102,6 +360,7 @@ export function buildZombiesMap(scene: THREE.Scene): MapData {
     map: floorTex,
     roughness: 0.85,
     metalness: 0.15,
+    side: THREE.DoubleSide,
   });
 
   const wallMat = new THREE.MeshStandardMaterial({
@@ -113,6 +372,7 @@ export function buildZombiesMap(scene: THREE.Scene): MapData {
   const ceilingMat = new THREE.MeshStandardMaterial({
     color: 0x1e293b,
     roughness: 0.95,
+    side: THREE.DoubleSide,
   });
 
   const metalMat = new THREE.MeshStandardMaterial({
@@ -232,15 +492,17 @@ export function buildZombiesMap(scene: THREE.Scene): MapData {
   addWall(8, 4.5, 0.8, 8, 2.25, 12);
   // Door opening gap in center of North wall (z = 12) between -4 and 4
 
-  // East Wall
-  addWall(0.8, 4.5, 10, 12, 2.25, -7);
-  addWall(0.8, 4.5, 10, 12, 2.25, 7);
-  // East window gap at z = 0
+  // East Wall (with square window opening at z = 0)
+  addWall(0.8, 4.5, 9.6, 12, 2.25, -6.8);
+  addWall(0.8, 4.5, 9.6, 12, 2.25, 6.8);
+  addWall(0.8, 1.05, 4.0, 12, 0.525, 0); // Window bottom sill
+  addWall(0.8, 1.05, 4.0, 12, 3.975, 0); // Window top lintel
 
-  // West Wall
-  addWall(0.8, 4.5, 10, -12, 2.25, -7);
-  addWall(0.8, 4.5, 10, -12, 2.25, 7);
-  // West window gap at z = 0
+  // West Wall (with square window opening at z = 0)
+  addWall(0.8, 4.5, 9.6, -12, 2.25, -6.8);
+  addWall(0.8, 4.5, 9.6, -12, 2.25, 6.8);
+  addWall(0.8, 1.05, 4.0, -12, 0.525, 0); // Window bottom sill
+  addWall(0.8, 1.05, 4.0, -12, 3.975, 0); // Window top lintel
 
   // Central support pillar in spawn
   addWall(1.5, 4.5, 1.5, 0, 2.25, -2, metalMat);
@@ -254,11 +516,17 @@ export function buildZombiesMap(scene: THREE.Scene): MapData {
   addFloor(36, 32, 0, 0, 28, courtyardMat);
   addRoomDetail(35, 31, 6, 0, 0, 28, 0x38bdf8);
 
-  // Courtyard Outer Walls (Ruined stone & barbed wire)
-  addWall(16, 6, 1.2, -10, 3, 44); // Far North wall (left of window)
-  addWall(16, 6, 1.2, 10, 3, 44);  // Far North wall (right of window)
-  addWall(1.2, 6, 10, 18, 3, 17); // Far East wall (lower)
-  addWall(1.2, 6, 18, 18, 3, 35); // Far East wall (upper)
+  // Courtyard Outer Walls (Ruined stone & barbed wire) with square window openings
+  addWall(16.6, 6, 1.2, -9.7, 3, 44); // Far North wall (left of window)
+  addWall(16.6, 6, 1.2, 9.7, 3, 44);  // Far North wall (right of window)
+  addWall(2.8, 1.05, 1.2, 0, 0.525, 44); // Far North window sill
+  addWall(2.8, 2.55, 1.2, 0, 4.725, 44); // Far North window lintel
+
+  addWall(1.2, 6, 10.6, 18, 3, 17.3); // Far East wall (lower)
+  addWall(1.2, 6, 18.6, 18, 3, 34.7); // Far East wall (upper)
+  addWall(1.2, 1.05, 2.8, 18, 0.525, 24); // Far East window sill
+  addWall(1.2, 2.55, 2.8, 18, 4.725, 24); // Far East window lintel
+
   addWall(1.2, 6, 16, -18, 3, 20); // West wall partial (Doorway to Power Lab at z: 32)
   addWall(1.2, 6, 8, -18, 3, 40); // West wall end
   addWall(6, 6, 1.2, 15, 3, 12); // South-East wall (sealing Double Tap area)
@@ -304,7 +572,7 @@ export function buildZombiesMap(scene: THREE.Scene): MapData {
   const railMesh = new THREE.Mesh(railGeo, metalMat);
   railMesh.position.set(-7.875, 5.05, -12.1);
   scene.add(railMesh);
-  colliders.push(new THREE.Box3().setFromObject(railMesh));
+  colliders.push(new THREE.Box3(new THREE.Vector3(-18.0, 4.4, -12.25), new THREE.Vector3(2.25, 6.4, -11.95)));
 
   // Under-balcony seals to prevent seeing the void from the stairs
   addWall(0.8, 4.5, 9, 1.85, 2.25, -16.5); // Left of stairs
@@ -335,12 +603,17 @@ export function buildZombiesMap(scene: THREE.Scene): MapData {
   scene.add(labCeil);
   addRoomDetail(17, 27, 4.8, -27, 0, 30, 0xef4444);
 
-  // Lab Outer Walls
-  addWall(7, 4.8, 0.8, -32.5, 2.4, 44); // North Lab Wall (left)
-  addWall(7, 4.8, 0.8, -21.5, 2.4, 44); // North Lab Wall (right)
+  // Lab Outer Walls (with square window openings)
+  addWall(7.6, 4.8, 0.8, -32.2, 2.4, 44); // North Lab Wall (left)
+  addWall(7.6, 4.8, 0.8, -21.8, 2.4, 44); // North Lab Wall (right)
+  addWall(2.8, 1.05, 0.8, -27, 0.525, 44); // North Lab window sill
+  addWall(2.8, 1.35, 0.8, -27, 4.125, 44); // North Lab window lintel
+
   addWall(18, 4.8, 0.8, -27, 2.4, 16); // South Lab Wall
-  addWall(0.8, 4.8, 6, -36, 2.4, 19); // West Lab Wall (lower)
-  addWall(0.8, 4.8, 18, -36, 2.4, 35); // West Lab Wall (upper)
+  addWall(0.8, 4.8, 6.6, -36, 2.4, 19.3); // West Lab Wall (lower)
+  addWall(0.8, 4.8, 18.6, -36, 2.4, 34.7); // West Lab Wall (upper)
+  addWall(0.8, 1.05, 2.8, -36, 0.525, 24); // West Lab window sill
+  addWall(0.8, 1.35, 2.8, -36, 4.125, 24); // West Lab window lintel
 
   // ==========================================
   // 5. DOORS & DEBRIS BLOCKS
@@ -353,6 +626,8 @@ export function buildZombiesMap(scene: THREE.Scene): MapData {
   door1Mesh.position.set(0, 0, 12);
   scene.add(door1Mesh);
 
+  const door1Collider = new THREE.Box3(new THREE.Vector3(-4, 0, 11.5), new THREE.Vector3(4, 4.5, 12.5));
+  colliders.push(door1Collider);
   doors.push({
     id: 1,
     name: 'Courtyard Door',
@@ -361,8 +636,8 @@ export function buildZombiesMap(scene: THREE.Scene): MapData {
     mesh: door1Mesh,
     boundingBox: { minX: -4, maxX: 4, minZ: 11.5, maxZ: 12.5, minY: 0, maxY: 4.5 },
     openOffset: { x: 0, y: 5.5, z: 0 },
+    collider: door1Collider,
   });
-  colliders.push(new THREE.Box3(new THREE.Vector3(-4, 0, 11.5), new THREE.Vector3(4, 4.5, 12.5)));
 
   // Door 2: Spawn Staircase Debris to Balcony (Cost: 1000)
   const debrisMesh = new THREE.Group();
@@ -374,6 +649,8 @@ export function buildZombiesMap(scene: THREE.Scene): MapData {
   debrisMesh.position.set(4, 2.2, -15);
   scene.add(debrisMesh);
 
+  const door2Collider = new THREE.Box3(new THREE.Vector3(1.8, 0, -16.5), new THREE.Vector3(6.2, 5.0, -13.5));
+  colliders.push(door2Collider);
   doors.push({
     id: 2,
     name: 'Balcony Debris',
@@ -382,8 +659,8 @@ export function buildZombiesMap(scene: THREE.Scene): MapData {
     mesh: debrisMesh,
     boundingBox: { minX: 1.8, maxX: 6.2, minZ: -16.5, maxZ: -13.5, minY: 0, maxY: 5.0 },
     openOffset: { x: 0, y: -6.0, z: 0 },
+    collider: door2Collider,
   });
-  colliders.push(new THREE.Box3(new THREE.Vector3(1.8, 0, -16.5), new THREE.Vector3(6.2, 5.0, -13.5)));
 
   // Door 3: Courtyard to Power Lab (Cost: 1250)
   const door3Mesh = new THREE.Group();
@@ -393,6 +670,8 @@ export function buildZombiesMap(scene: THREE.Scene): MapData {
   door3Mesh.position.set(-18, 0, 32);
   scene.add(door3Mesh);
 
+  const door3Collider = new THREE.Box3(new THREE.Vector3(-18.5, 0, 28.0), new THREE.Vector3(-17.5, 4.5, 36.0));
+  colliders.push(door3Collider);
   doors.push({
     id: 3,
     name: 'Power Station Door',
@@ -401,33 +680,53 @@ export function buildZombiesMap(scene: THREE.Scene): MapData {
     mesh: door3Mesh,
     boundingBox: { minX: -18.5, maxX: -17.5, minZ: 28.0, maxZ: 36.0, minY: 0, maxY: 4.5 },
     openOffset: { x: 0, y: 5.5, z: 0 },
+    collider: door3Collider,
   });
-  colliders.push(new THREE.Box3(new THREE.Vector3(-18.5, 0, 28.0), new THREE.Vector3(-17.5, 4.5, 36.0)));
 
   // ==========================================
-  // 6. WINDOW BARRICADES (With 6 breakable / repairable wooden planks)
+  // 6. WINDOW BARRICADES (Square 2.4m x 2.4m with 6 breakable / repairable wooden planks)
   // ==========================================
   const createBarrier = (id: number, x: number, y: number, z: number, rotation: number) => {
     const group = new THREE.Group();
     group.position.set(x, y, z);
     group.rotation.y = rotation;
 
-    // Window Frame
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.7 });
-    const leftPost = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.0, 0.2), frameMat);
-    leftPost.position.set(-1.2, 1.5, 0);
-    const rightPost = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.0, 0.2), frameMat);
-    rightPost.position.set(1.2, 1.5, 0);
-    group.add(leftPost, rightPost);
+    const width = 2.4;
+    const height = 2.4;
+    const sillY = 1.05;
 
-    // 6 Wooden planks
+    // Square Window Frame (Solid 4-sided casing)
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.6, metalness: 0.4 });
+    const leftPost = new THREE.Mesh(new THREE.BoxGeometry(0.2, height, 0.35), frameMat);
+    leftPost.position.set(-width / 2, height / 2 + sillY, 0);
+    const rightPost = new THREE.Mesh(new THREE.BoxGeometry(0.2, height, 0.35), frameMat);
+    rightPost.position.set(width / 2, height / 2 + sillY, 0);
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(width + 0.4, 0.22, 0.45), frameMat);
+    sill.position.set(0, sillY + 0.1, 0);
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(width + 0.4, 0.22, 0.45), frameMat);
+    lintel.position.set(0, sillY + height - 0.1, 0);
+
+    // Iron cross mullion grid for authentic vintage window aesthetic
+    //const vertBar = new THREE.Mesh(new THREE.BoxGeometry(0.06, height, 0.06), frameMat);
+    //vertBar.position.set(0, height / 2 + sillY, 0);
+    //const horizBar = new THREE.Mesh(new THREE.BoxGeometry(width, 0.06, 0.06), frameMat);
+    //horizBar.position.set(0, height / 2 + sillY, 0);
+
+    group.add(leftPost, rightPost, sill, lintel);
+
+    // 6 Wooden planks evenly spaced across the square window
     const plankMeshes: THREE.Mesh[] = [];
-    const plankHeights = [0.5, 0.9, 1.3, 1.7, 2.1, 2.5];
     for (let i = 0; i < 6; i++) {
-      const plankGeo = new THREE.BoxGeometry(2.5, 0.28, 0.08);
+      const plankGeo = new THREE.BoxGeometry(width - 0.1, 0.3, 0.08);
       const plankMesh = new THREE.Mesh(plankGeo, woodMat);
-      plankMesh.position.set((Math.random() - 0.5) * 0.1, plankHeights[i], 0);
-      plankMesh.rotation.z = (Math.random() - 0.5) * 0.15;
+      plankMesh.position.set(
+        (Math.random() - 0.5) * 0.08,
+        sillY + 0.3 + i * 0.34 + (Math.random() - 0.5) * 0.03,
+        (Math.random() - 0.5) * 0.05
+      );
+      plankMesh.rotation.z = (Math.random() - 0.5) * 0.08;
+      plankMesh.castShadow = true;
+      plankMesh.receiveShadow = true;
       group.add(plankMesh);
       plankMeshes.push(plankMesh);
     }
@@ -448,6 +747,8 @@ export function buildZombiesMap(scene: THREE.Scene): MapData {
       maxPlanks: 6,
       mesh: group,
       plankMeshes,
+      width,
+      height,
     };
     barriers.push(barrier);
     return barrier;
@@ -468,24 +769,41 @@ export function buildZombiesMap(scene: THREE.Scene): MapData {
   createBarrier(8, -27, 0, 44, Math.PI); // Lab North
 
   // ==========================================
-  // 7. CHALK WALL BUYS
+  // 7. CHALK WALL BUYS (2D Black Ops Chalk Wall Guns)
   // ==========================================
   const addWallBuy = (id: number, weaponId: keyof typeof WEAPONS_CATALOG, x: number, y: number, z: number, rotation: number) => {
     const weapon = WEAPONS_CATALOG[weaponId];
-    const chalkTex = createChalkTexture(weapon.name, weapon.cost);
-    const planeGeo = new THREE.PlaneGeometry(2.4, 1.2);
-    const planeMat = new THREE.MeshBasicMaterial({ map: chalkTex, transparent: true, side: THREE.DoubleSide });
-    const mesh = new THREE.Mesh(planeGeo, planeMat);
-    mesh.position.set(x, y, z);
-    mesh.rotation.y = rotation;
-    scene.add(mesh);
+    const wallBuyGroup = new THREE.Group();
+    wallBuyGroup.position.set(x, y, z);
+    wallBuyGroup.rotation.y = rotation;
+
+    // High-detail 2D Chalk Canvas Texture on Wall Plane
+    const chalkTex = createChalkTexture(weapon);
+    const planeGeo = new THREE.PlaneGeometry(2.8, 1.4);
+    const planeMat = new THREE.MeshBasicMaterial({
+      map: chalkTex,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const planeMesh = new THREE.Mesh(planeGeo, planeMat);
+    planeMesh.position.set(0, 0, 0.02);
+    wallBuyGroup.add(planeMesh);
+
+    // Subtle Chalk Dust Atmospheric Glow Light
+    const chalkLight = new THREE.PointLight(0xbae6fd, 0.45, 3.0);
+    chalkLight.position.set(0, 0, 0.3);
+    wallBuyGroup.add(chalkLight);
+
+    scene.add(wallBuyGroup);
 
     wallBuys.push({
       id,
       weaponId: weapon.id,
       position: { x, y, z },
       rotation,
-      chalkMesh: mesh,
+      chalkMesh: planeMesh,
+      chalkLight,
       cost: weapon.cost,
       ammoCost: weapon.ammoCost,
     });
@@ -498,6 +816,9 @@ export function buildZombiesMap(scene: THREE.Scene): MapData {
   // Courtyard Wall Buys
   addWallBuy(3, 'mp40', 8, 2.0, 43.4, Math.PI); // MP40 in Courtyard
   addWallBuy(4, 'trenchgun', -17.4, 2.0, 20, Math.PI / 2); // Trench gun on outer wall
+
+  // Lab Wall Buys
+  addWallBuy(5, 'stg44', -22, 2.0, 16.6, 0); // STG-44 in Lab
 
   // Balcony Wall Buys
   addWallBuy(6, 'galil', -17.4, 6.5, -18, Math.PI / 2); // Galil on Balcony
@@ -928,4 +1249,11 @@ export function buildZombiesMap(scene: THREE.Scene): MapData {
     spawnPoints,
     electricTrap,
   };
+}
+
+export function buildZombiesMap(scene: THREE.Scene, mapId: string = 'der_riese'): MapData {
+  if (mapId === 'nacht_der_untoten') {
+    return buildNachtDerUntotenMap(scene);
+  }
+  return buildDerRieseMap(scene);
 }

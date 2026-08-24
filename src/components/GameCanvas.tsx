@@ -15,6 +15,50 @@ import { PauseMenu } from './PauseMenu';
 import { GameOverModal } from './GameOverModal';
 import { MobileControls } from './MobileControls';
 
+// Helper to safely create WebGL renderer with fallbacks
+function createSafeWebGLRenderer(): THREE.WebGLRenderer {
+  const configs: THREE.WebGLRendererParameters[] = [
+    {
+      antialias: true,
+      powerPreference: 'default',
+      failIfMajorPerformanceCaveat: false,
+      precision: 'highp',
+      stencil: false,
+      alpha: false,
+      preserveDrawingBuffer: false,
+    },
+    {
+      antialias: false,
+      powerPreference: 'default',
+      failIfMajorPerformanceCaveat: false,
+      precision: 'mediump',
+      stencil: false,
+      alpha: false,
+      preserveDrawingBuffer: false,
+    },
+    {
+      antialias: false,
+      precision: 'lowp',
+      stencil: false,
+      alpha: false,
+      failIfMajorPerformanceCaveat: false,
+    },
+  ];
+
+  let lastError: any = null;
+  for (const config of configs) {
+    try {
+      const r = new THREE.WebGLRenderer(config);
+      return r;
+    } catch (err) {
+      lastError = err;
+      console.warn('WebGLRenderer init attempt failed with profile, trying fallback profile...', err);
+    }
+  }
+
+  throw lastError || new Error('THREE.WebGLRenderer: Error creating WebGL context.');
+}
+
 interface GameCanvasProps {
   settings: GameSettings;
   onUpdateSettings: (newSettings: Partial<GameSettings>) => void;
@@ -25,6 +69,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
   const containerRef = useRef<HTMLDivElement>(null);
 
   // React State for HUD & UI
+  const [webglError, setWebglError] = useState<string | null>(null);
+  const [isContextLost, setIsContextLost] = useState<boolean>(false);
+  const [engineSessionKey, setEngineSessionKey] = useState<number>(0);
+
   const [round, setRound] = useState<number>(1);
   const [stats, setStats] = useState<PlayerStats | null>(null);
   const [currentWeaponSlot, setCurrentWeaponSlot] = useState<WeaponSlot | undefined>(undefined);
@@ -108,51 +156,90 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
     const container = containerRef.current;
     if (!container) return;
 
-    // 1. Setup Three.js Scene, Camera, Renderer
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x050811);
-    scene.fog = new THREE.FogExp2(0x050811, 0.035);
+    // Clear any previous canvas/elements
+    while (container.firstChild) {
+      container.removeChild(container.firstChild);
+    }
 
-    const camera = new THREE.PerspectiveCamera(settings.fov, window.innerWidth / window.innerHeight, 0.1, 200);
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    let renderer: THREE.WebGLRenderer;
+    let scene: THREE.Scene;
+    let camera: THREE.PerspectiveCamera;
+    let player: PlayerController;
+    let zombieManager: ZombieManager;
+    let powerUpManager: PowerUpManager;
+    let mapData: MapData;
 
-    container.appendChild(renderer.domElement);
-
-    // 2. Build 3D Map
-    const mapData = buildZombiesMap(scene);
-
-    // 3. Setup Player, Zombies, PowerUps
-    const player = new PlayerController(camera, scene);
-    player.mouseSensitivity = settings.mouseSensitivity;
-    player.baseFov = settings.fov;
-
-    const zombieManager = new ZombieManager(scene);
-    const powerUpManager = new PowerUpManager(scene);
-
-    player.onQuickReviveTriggered = (pos) => {
-      zombieManager.repelZombiesFrom(pos, 9.0, 5.0, mapData.colliders);
+    const handleContextLost = (event: Event) => {
+      event.preventDefault(); // CRITICAL: Signal to browser that we handle context loss to prevent page blocking
+      console.warn('WebGL context lost - preventing browser page blocking');
+      setIsContextLost(true);
     };
 
-    zombieManager.startNewGame();
-
-    engineRef.current = {
-      renderer,
-      scene,
-      camera,
-      player,
-      zombieManager,
-      powerUpManager,
-      mapData,
-      mysteryBoxSpinningWeaponMesh: null,
-      isGameRunning: true,
+    const handleContextRestored = () => {
+      console.log('WebGL context restored');
+      setIsContextLost(false);
+      setEngineSessionKey((k) => k + 1);
     };
 
-    // Global hook for perks in HUD
-    (window as any).__playerPerks = player.ownedPerks;
+    try {
+      // 1. Setup Three.js Scene, Camera, Renderer
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x050811);
+      scene.fog = new THREE.FogExp2(0x050811, 0.035);
+
+      camera = new THREE.PerspectiveCamera(settings.fov, window.innerWidth / window.innerHeight, 0.1, 200);
+      renderer = createSafeWebGLRenderer();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+      renderer.domElement.addEventListener('webglcontextlost', handleContextLost, false);
+      renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored, false);
+
+      container.appendChild(renderer.domElement);
+
+      const currentMapId = settings.selectedMap || 'der_riese';
+
+      // 2. Build 3D Map
+      mapData = buildZombiesMap(scene, currentMapId);
+
+      // 3. Setup Player, Zombies, PowerUps
+      player = new PlayerController(camera, scene);
+      player.setMap(currentMapId);
+      player.mouseSensitivity = settings.mouseSensitivity;
+      player.baseFov = settings.fov;
+
+      zombieManager = new ZombieManager(scene);
+      zombieManager.setMap(currentMapId);
+      powerUpManager = new PowerUpManager(scene);
+
+      player.onQuickReviveTriggered = () => {
+        zombieManager.cancelAllAttacks();
+      };
+
+      zombieManager.startNewGame();
+
+      engineRef.current = {
+        renderer,
+        scene,
+        camera,
+        player,
+        zombieManager,
+        powerUpManager,
+        mapData,
+        mysteryBoxSpinningWeaponMesh: null,
+        isGameRunning: true,
+      };
+
+      // Global hook for perks in HUD
+      (window as any).__playerPerks = player.ownedPerks;
+      setWebglError(null);
+    } catch (err: any) {
+      console.error('Fatal WebGL initialization error:', err);
+      setWebglError(err?.message || 'WebGL context could not be created');
+      return;
+    }
 
     // 4. Pointer Lock & Mouse Listeners
     const requestLockSafely = (ignorePause = false) => {
@@ -772,12 +859,28 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
         const wbPos = new THREE.Vector3(wb.position.x, pos.y, wb.position.z);
         if (pos.distanceTo(wbPos) < 2.8) {
           const weapon = WEAPONS_CATALOG[wb.weaponId];
-          const hasWeapon = player.weapons.some((w) => w.weapon.id === weapon.id);
-          const cost = hasWeapon ? wb.ammoCost : wb.cost;
+          const ownedSlot = player.weapons.find((w) => w.weapon.id === weapon.id);
+          const hasWeapon = !!ownedSlot;
+          const isPap = ownedSlot?.isPackAPunched || false;
+
+          // Official CoD Zombies pricing:
+          // - Un-upgraded weapon ammo: wb.ammoCost
+          // - Pack-a-Punched (PaP) upgraded ammo: 4500 points
+          const cost = hasWeapon ? (isPap ? 4500 : wb.ammoCost) : wb.cost;
 
           if (player.stats.points >= cost) {
-            player.stats.points -= cost;
-            player.addWeapon(weapon);
+            if (hasWeapon && ownedSlot) {
+              const maxReserve = isPap ? weapon.papMaxReserveAmmo : weapon.maxReserveAmmo;
+              if (ownedSlot.reserveAmmo >= maxReserve) {
+                return; // Ammo already full
+              }
+              player.stats.points -= cost;
+              ownedSlot.reserveAmmo = maxReserve;
+              soundEngine.playPurchase();
+            } else {
+              player.stats.points -= cost;
+              player.addWeapon(weapon);
+            }
           }
           return;
         }
@@ -799,13 +902,22 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
               door.mesh.userData.purchaseAnimation = 0;
               soundEngine.playDoorOpen();
 
-              // Remove collider
-              const collIndex = mapData.colliders.findIndex(
+              // Remove door collider completely
+              if (door.collider) {
+                const idx = mapData.colliders.indexOf(door.collider);
+                if (idx !== -1) mapData.colliders.splice(idx, 1);
+              }
+              // Also filter out any overlapping bounding boxes
+              mapData.colliders = mapData.colliders.filter(
                 (b) =>
-                  Math.abs(b.min.x - door.boundingBox.minX) < 0.1 &&
-                  Math.abs(b.min.z - door.boundingBox.minZ) < 0.1
+                  b !== door.collider &&
+                  !(
+                    b.min.x <= door.boundingBox.maxX &&
+                    b.max.x >= door.boundingBox.minX &&
+                    b.min.z <= door.boundingBox.maxZ &&
+                    b.max.z >= door.boundingBox.minZ
+                  )
               );
-              if (collIndex !== -1) mapData.colliders.splice(collIndex, 1);
             }
             return;
           }
@@ -1293,11 +1405,24 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
             for (const wb of mapData.wallBuys) {
               if (playerPosVec.distanceTo(new THREE.Vector3(wb.position.x, playerPosVec.y, wb.position.z)) < 2.8) {
                 const weapon = WEAPONS_CATALOG[wb.weaponId];
-                const hasWeapon = player.weapons.some((w) => w.weapon.id === weapon.id);
-                const cost = hasWeapon ? wb.ammoCost : wb.cost;
-                currentPrompt = hasWeapon
-                  ? `PRESS [F] TO BUY AMMO FOR ${weapon.name} [${cost} PTS]`
-                  : `PRESS [F] TO BUY ${weapon.name} [${cost} PTS]`;
+                const ownedSlot = player.weapons.find((w) => w.weapon.id === weapon.id);
+                if (ownedSlot) {
+                  const isPap = ownedSlot.isPackAPunched;
+                  const maxReserve = isPap ? weapon.papMaxReserveAmmo : weapon.maxReserveAmmo;
+                  const isAmmoFull = ownedSlot.reserveAmmo >= maxReserve;
+                  const cost = isPap ? 4500 : wb.ammoCost;
+                  const displayName = isPap ? weapon.papName : weapon.name;
+
+                  if (isAmmoFull) {
+                    currentPrompt = `AMMO FULL FOR ${displayName.toUpperCase()}`;
+                  } else {
+                    currentPrompt = isPap
+                      ? `PRESS [F] TO BUY UPGRADED AMMO FOR ${displayName} [${cost} PTS]`
+                      : `PRESS [F] TO BUY AMMO FOR ${displayName} [${cost} PTS]`;
+                  }
+                } else {
+                  currentPrompt = `PRESS [F] TO BUY ${weapon.name} [${wb.cost} PTS]`;
+                }
                 break;
               }
             }
@@ -1441,10 +1566,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
     return () => {
       cancelAnimationFrame(animId);
       activeExplosions.forEach((vfx) => {
-        scene.remove(vfx.ringMesh);
-        scene.remove(vfx.domeMesh);
-        scene.remove(vfx.light);
-        vfx.particles.forEach((p) => scene.remove(p.mesh));
+        if (scene) {
+          scene.remove(vfx.ringMesh);
+          scene.remove(vfx.domeMesh);
+          scene.remove(vfx.light);
+          vfx.particles.forEach((p) => scene.remove(p.mesh));
+        }
       });
       window.removeEventListener('mousedown', onMouseDown);
       window.removeEventListener('mouseup', onMouseUp);
@@ -1456,12 +1583,56 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
       window.removeEventListener('contextmenu', onContextMenu);
       document.removeEventListener('pointerlockchange', onPointerLockChange);
       document.removeEventListener('pointerlockerror', onPointerLockError);
-      if (renderer.domElement.parentNode) {
-        renderer.domElement.parentNode.removeChild(renderer.domElement);
+
+      if (scene) {
+        try {
+          scene.traverse((obj) => {
+            if ((obj as THREE.Mesh).geometry) {
+              (obj as THREE.Mesh).geometry.dispose();
+            }
+            if ((obj as THREE.Mesh).material) {
+              const mat = (obj as THREE.Mesh).material;
+              if (Array.isArray(mat)) {
+                mat.forEach((m) => {
+                  if ((m as any).map) (m as any).map.dispose();
+                  m.dispose();
+                });
+              } else {
+                if ((mat as any).map) (mat as any).map.dispose();
+                mat.dispose();
+              }
+            }
+          });
+        } catch (e) {
+          // ignore
+        }
       }
-      renderer.dispose();
+
+      if (renderer) {
+        try {
+          renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
+          renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
+          const gl = renderer.getContext();
+          if (gl) {
+            const loseExt = gl.getExtension('WEBGL_lose_context');
+            if (loseExt) {
+              loseExt.loseContext();
+            }
+          }
+          if (typeof renderer.forceContextLoss === 'function') {
+            renderer.forceContextLoss();
+          }
+          renderer.dispose();
+        } catch (e) {
+          // ignore
+        }
+        if (renderer.domElement.parentNode) {
+          renderer.domElement.parentNode.removeChild(renderer.domElement);
+        }
+      }
+      engineRef.current = null;
     };
-  }, []); // Remove settings.fov and settings.mouseSensitivity from here
+  }, [engineSessionKey]);
 
   // Dynamically update FOV and Mouse Sensitivity without restarting game
   useEffect(() => {
@@ -1498,21 +1669,31 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
     mapData.doors.forEach((door) => {
       if (door.isUnlocked) {
         door.isUnlocked = false;
-        door.mesh.position.sub(new THREE.Vector3(door.openOffset.x, door.openOffset.y, door.openOffset.z));
+        if (door.mesh.userData.basePosition) {
+          door.mesh.position.copy(door.mesh.userData.basePosition);
+          delete door.mesh.userData.basePosition;
+          delete door.mesh.userData.purchaseAnimation;
+        } else {
+          door.mesh.position.sub(new THREE.Vector3(door.openOffset.x, door.openOffset.y, door.openOffset.z));
+        }
       }
 
-      const hasCollider = mapData.colliders.some(
-        (collider) =>
-          Math.abs(collider.min.x - door.boundingBox.minX) < 0.1 &&
-          Math.abs(collider.min.z - door.boundingBox.minZ) < 0.1
-      );
-      if (!hasCollider) {
-        mapData.colliders.push(
-          new THREE.Box3(
+      if (door.collider && !mapData.colliders.includes(door.collider)) {
+        mapData.colliders.push(door.collider);
+      } else if (!door.collider) {
+        const hasCollider = mapData.colliders.some(
+          (collider) =>
+            Math.abs(collider.min.x - door.boundingBox.minX) < 0.2 &&
+            Math.abs(collider.min.z - door.boundingBox.minZ) < 0.2
+        );
+        if (!hasCollider) {
+          const newBox = new THREE.Box3(
             new THREE.Vector3(door.boundingBox.minX, door.boundingBox.minY, door.boundingBox.minZ),
             new THREE.Vector3(door.boundingBox.maxX, door.boundingBox.maxY, door.boundingBox.maxZ)
-          )
-        );
+          );
+          door.collider = newBox;
+          mapData.colliders.push(newBox);
+        }
       }
     });
     mapData.barriers.forEach((barrier) => {
@@ -1877,6 +2058,43 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ settings, onUpdateSettin
           onRestart={handleRestartGame}
           onQuitToMenu={handleReturnToMenu}
         />
+      )}
+
+      {/* WebGL Context Loss / Error Recovery Modal */}
+      {(webglError || isContextLost) && (
+        <div id="webgl-recovery-modal" className="fixed inset-0 z-[200] flex flex-col items-center justify-center bg-black/95 text-white p-6 select-none font-mono">
+          <div className="max-w-md w-full border border-red-800/80 bg-zinc-950 p-8 rounded-lg text-center shadow-2xl">
+            <div className="text-red-500 text-xs tracking-[0.35em] font-bold mb-2">
+              // GRAPHICS SYSTEM RECOVERY //
+            </div>
+            <h2 className="text-2xl font-black tracking-wider text-red-100 mb-4">
+              GRAPHICS RESTORATION
+            </h2>
+            <p className="text-zinc-400 text-sm mb-6 leading-relaxed">
+              The browser 3D graphics context was temporarily disrupted or blocked. Click below to reinitialize the 3D engine with optimized settings.
+            </p>
+            <div className="flex flex-col sm:flex-row gap-3 justify-center">
+              <button
+                id="btn-retry-webgl"
+                onClick={() => {
+                  setWebglError(null);
+                  setIsContextLost(false);
+                  setEngineSessionKey((k) => k + 1);
+                }}
+                className="px-6 py-3 bg-red-600 hover:bg-red-500 text-white font-bold tracking-widest uppercase text-xs rounded transition-all shadow-lg hover:shadow-red-600/30 cursor-pointer"
+              >
+                Restore 3D Engine
+              </button>
+              <button
+                id="btn-return-menu-webgl"
+                onClick={handleReturnToMenu}
+                className="px-6 py-3 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white font-bold tracking-widest uppercase text-xs rounded transition-all cursor-pointer"
+              >
+                Main Menu
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

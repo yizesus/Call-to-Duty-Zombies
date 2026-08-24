@@ -33,6 +33,11 @@ export class ZombieManager {
   public lastKillPosition: THREE.Vector3 | null = null;
   private spawnCooldown: number = 0;
   private nextId: number = 1;
+  private mapId: string = 'der_riese';
+
+  public setMap(mapId: string) {
+    this.mapId = mapId;
+  }
 
   // Visual blood particles
   private bloodParticles: THREE.Points | null = null;
@@ -248,6 +253,12 @@ export class ZombieManager {
   }
 
   private getZone(pos: THREE.Vector3): string {
+    if (this.mapId === 'nacht_der_untoten') {
+      if (pos.y >= 3.2) return 'nacht_upstairs';
+      if (pos.x > 10.0) return 'nacht_help';
+      return 'nacht_spawn';
+    }
+
     if (pos.z > 12.5) {
       if (pos.x < -17.5) return 'lab';
       return 'courtyard';
@@ -257,7 +268,28 @@ export class ZombieManager {
     return 'spawn';
   }
 
-  private getFloorY(x: number, z: number): number {
+  private getFloorY(x: number, z: number, currentY: number = 0): number {
+    if (this.mapId === 'nacht_der_untoten') {
+      // Spawn stairs
+      if (x >= -10.5 && x <= -6.5 && z >= -11.5 && z <= -3.0) {
+        const t = (z - (-11.0)) / 8.0;
+        return Math.max(0, Math.min(1, t)) * 4.5;
+      }
+      // Help stairs
+      if (x >= 23.5 && x <= 27.5 && z >= 3.0 && z <= 11.5) {
+        const t = (11.0 - z) / 8.0;
+        return Math.max(0, Math.min(1, t)) * 4.5;
+      }
+      // Upstairs floor vs floor hole
+      if (currentY >= 3.0 && x >= -12.0 && x <= 32.0 && z >= -12.0 && z <= 12.0) {
+        if (x > 0.0 && x < 20.0 && z > -6.0 && z < 6.0) {
+          return 0; // Central overlook floor hole
+        }
+        return 4.5;
+      }
+      return 0;
+    }
+
     let floorY = 0;
     if (x >= 2.0 && x <= 6.0 && z <= -12.0 && z >= -21.0) {
       const t = (-12.0 - z) / 9.0;
@@ -275,6 +307,37 @@ export class ZombieManager {
     doors: DoorInstance[],
     colliders: THREE.Box3[]
   ): THREE.Vector3 {
+    if (this.mapId === 'nacht_der_untoten') {
+      const regions = [
+        { minX: -10, maxX: 8, minZ: -10, maxZ: 10, y: 0 },
+      ];
+      if (doors.find(d => d.id === 101)?.isUnlocked) {
+        regions.push({ minX: 12, maxX: 30, minZ: -10, maxZ: 10, y: 0 });
+      }
+      if (doors.find(d => d.id === 102 || d.id === 103)?.isUnlocked) {
+        regions.push({ minX: -10, maxX: 30, minZ: -10, maxZ: 10, y: 4.5 });
+      }
+
+      for (let attempt = 0; attempt < 24; attempt++) {
+        const region = regions[Math.floor(Math.random() * regions.length)];
+        const spawn = new THREE.Vector3(
+          region.minX + Math.random() * (region.maxX - region.minX),
+          region.y,
+          region.minZ + Math.random() * (region.maxZ - region.minZ)
+        );
+        const blocked = colliders.some(box =>
+          spawn.x > box.min.x - 0.6 &&
+          spawn.x < box.max.x + 0.6 &&
+          spawn.z > box.min.z - 0.6 &&
+          spawn.z < box.max.z + 0.6 &&
+          spawn.y + 2.4 > box.min.y &&
+          spawn.y < box.max.y
+        );
+        if (!blocked) return spawn;
+      }
+      return new THREE.Vector3(0, 0, 0);
+    }
+
     const regions = [
       { minX: -10, maxX: 10, minZ: -10, maxZ: 10, y: 0 },
     ];
@@ -515,7 +578,17 @@ export class ZombieManager {
       if (!collideZ) mesh.position.z = testZ;
     }
 
-    mesh.position.y = this.getFloorY(mesh.position.x, mesh.position.z);
+    mesh.position.y = this.getFloorY(mesh.position.x, mesh.position.z, mesh.position.y);
+  }
+
+  public cancelAllAttacks() {
+    for (const z of this.zombies) {
+      z.isAttacking = false;
+      z.attackPending = false;
+      z.attackWindupTimer = 0;
+      z.attackAnimationTimer = 0;
+      z.attackCooldown = Math.max(z.attackCooldown, 3.0);
+    }
   }
 
   public repelZombiesFrom(
@@ -576,31 +649,54 @@ export class ZombieManager {
         
         // Strict Zone-based spawn logic
         const playerZone = this.getZone(playerPos);
-        
-        const door1 = doors.find(d => d.id === 1); // Courtyard door
-        const door2 = doors.find(d => d.id === 2); // Balcony debris
-        const door3 = doors.find(d => d.id === 3); // Lab door
-        
-        const spawnRoomPoints = [spawnPoints[0], spawnPoints[1]];
-        const courtyardPoints = [spawnPoints[2], spawnPoints[3]];
-        const labPoints = [spawnPoints[4], spawnPoints[5]];
 
         const activeSpawns: THREE.Vector3[] = this.isDogRound
           ? [this.getRandomHellhoundSpawn(doors, colliders)]
           : [];
 
         if (!this.isDogRound) {
-          if (playerZone === 'spawn' || playerZone === 'balcony') {
-            activeSpawns.push(...spawnRoomPoints);
-            if (door1?.isUnlocked) activeSpawns.push(...courtyardPoints);
-          } else if (playerZone === 'courtyard') {
-            activeSpawns.push(...courtyardPoints);
-            activeSpawns.push(...spawnRoomPoints); // Always connected
-            if (door3?.isUnlocked) activeSpawns.push(...labPoints);
-          } else if (playerZone === 'lab') {
-            activeSpawns.push(...labPoints);
-            if (door3?.isUnlocked) activeSpawns.push(...courtyardPoints);
-            // Don't spawn in spawn room if player is in the lab to prevent cross-map pathing
+          if (this.mapId === 'nacht_der_untoten') {
+            const doorHelp = doors.find(d => d.id === 101);
+            const doorStairs1 = doors.find(d => d.id === 102);
+            const doorStairs2 = doors.find(d => d.id === 103);
+            const spawnRoomPoints = [spawnPoints[0], spawnPoints[1], spawnPoints[2]].filter(Boolean);
+            const helpRoomPoints = [spawnPoints[3], spawnPoints[4]].filter(Boolean);
+            const upstairsPoints = [spawnPoints[5]].filter(Boolean);
+
+            if (playerZone === 'nacht_spawn') {
+              activeSpawns.push(...spawnRoomPoints);
+              if (doorHelp?.isUnlocked) activeSpawns.push(...helpRoomPoints);
+              if (doorStairs1?.isUnlocked || doorStairs2?.isUnlocked) activeSpawns.push(...upstairsPoints);
+            } else if (playerZone === 'nacht_help') {
+              activeSpawns.push(...helpRoomPoints);
+              if (doorHelp?.isUnlocked) activeSpawns.push(...spawnRoomPoints);
+              if (doorStairs2?.isUnlocked) activeSpawns.push(...upstairsPoints);
+            } else if (playerZone === 'nacht_upstairs') {
+              activeSpawns.push(...upstairsPoints);
+              if (doorStairs1?.isUnlocked) activeSpawns.push(...spawnRoomPoints);
+              if (doorStairs2?.isUnlocked) activeSpawns.push(...helpRoomPoints);
+            }
+          } else {
+            const door1 = doors.find(d => d.id === 1); // Courtyard door
+            const door2 = doors.find(d => d.id === 2); // Balcony debris
+            const door3 = doors.find(d => d.id === 3); // Lab door
+            
+            const spawnRoomPoints = [spawnPoints[0], spawnPoints[1]].filter(Boolean);
+            const courtyardPoints = [spawnPoints[2], spawnPoints[3]].filter(Boolean);
+            const labPoints = [spawnPoints[4], spawnPoints[5]].filter(Boolean);
+
+            if (playerZone === 'spawn' || playerZone === 'balcony') {
+              activeSpawns.push(...spawnRoomPoints);
+              if (door1?.isUnlocked) activeSpawns.push(...courtyardPoints);
+            } else if (playerZone === 'courtyard') {
+              activeSpawns.push(...courtyardPoints);
+              activeSpawns.push(...spawnRoomPoints); // Always connected
+              if (door3?.isUnlocked) activeSpawns.push(...labPoints);
+            } else if (playerZone === 'lab') {
+              activeSpawns.push(...labPoints);
+              if (door3?.isUnlocked) activeSpawns.push(...courtyardPoints);
+              // Don't spawn in spawn room if player is in the lab to prevent cross-map pathing
+            }
           }
         }
 
@@ -713,9 +809,95 @@ export class ZombieManager {
       z.attackWindupTimer = Math.max(0, z.attackWindupTimer - delta);
       z.attackAnimationTimer = Math.max(0, z.attackAnimationTimer - delta);
       z.isAttacking = z.attackAnimationTimer > 0;
-      z.walkCycle += delta * (z.speed * 1.5);
 
-      // Check if zombie is tearing down a barrier plank
+      // ----------------------------------------------------
+      // A. WINDOW VAULTING / CLIMBING ANIMATION SEQUENCE
+      // ----------------------------------------------------
+      if (z.isVaultingWindow && z.vaultStartPos && z.vaultEndPos) {
+        z.vaultProgress = (z.vaultProgress || 0) + delta / (z.vaultDuration || 1.35);
+        const p = Math.min(1.0, Math.max(0.0, z.vaultProgress));
+        
+        // Smooth S-curve easing
+        const smoothP = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+        zMesh.position.x = z.vaultStartPos.x + (z.vaultEndPos.x - z.vaultStartPos.x) * smoothP;
+        zMesh.position.z = z.vaultStartPos.z + (z.vaultEndPos.z - z.vaultStartPos.z) * smoothP;
+        
+        // Parabolic mantle arc over window sill
+        const arcY = Math.sin(p * Math.PI) * 1.15;
+        zMesh.position.y = z.vaultStartPos.y + arcY;
+        
+        // Look towards vault destination into room
+        zMesh.lookAt(z.vaultEndPos.x, zMesh.position.y, z.vaultEndPos.z);
+
+        // Limb kinematics while climbing through the square window opening
+        if (!z.isDog) {
+          const legL = zMesh.getObjectByName('legL');
+          const legR = zMesh.getObjectByName('legR');
+          const armL = zMesh.getObjectByName('armL');
+          const armR = zMesh.getObjectByName('armR');
+          const torso = zMesh.getObjectByName('torso');
+
+          if (p < 0.35) {
+            // Phase 1: Reaching out hands and planting onto the window sill ledge
+            const sub = p / 0.35;
+            if (armL) armL.rotation.set(-Math.PI / 2.2 + sub * 0.35, 0, -0.25);
+            if (armR) armR.rotation.set(-Math.PI / 2.2 - sub * 0.35, 0, 0.25);
+            if (torso) torso.rotation.set(sub * 0.38, 0, 0);
+            if (legL) legL.rotation.set(sub * 0.75, 0, 0);
+            if (legR) legR.rotation.set(-sub * 0.45, 0, 0);
+          } else if (p < 0.75) {
+            // Phase 2: Torso hoisted through square window frame, legs swinging over sill
+            const sub = (p - 0.35) / 0.40;
+            if (armL) armL.rotation.set(-0.35 - Math.sin(sub * Math.PI) * 0.55, 0, -0.15);
+            if (armR) armR.rotation.set(-0.35 - Math.sin(sub * Math.PI) * 0.55, 0, 0.15);
+            if (torso) torso.rotation.set(0.38 + Math.sin(sub * Math.PI) * 0.22, 0, 0);
+            if (legL) legL.rotation.set(1.45 - sub * 1.65, 0, 0); // Lead leg crests sill and extends for landing
+            if (legR) legR.rotation.set(-0.45 + sub * 1.55, 0, 0); // Trail leg hoists over
+          } else {
+            // Phase 3: Landing on inside floor and resuming upright stance
+            const sub = (p - 0.75) / 0.25;
+            if (torso) torso.rotation.set(0.38 * (1 - sub), 0, 0);
+            if (legL) legL.rotation.set(-0.2 * (1 - sub), 0, 0);
+            if (legR) legR.rotation.set(1.1 * (1 - sub), 0, 0);
+            if (armL) armL.rotation.set(-Math.PI / 3 + 0.3 * (1 - sub), 0, 0);
+            if (armR) armR.rotation.set(-Math.PI / 3 + 0.3 * (1 - sub), 0, 0);
+          }
+        } else {
+          // Hellhound leap through window
+          const torso = zMesh.getObjectByName('torso');
+          if (torso) torso.rotation.x = Math.sin((p - 0.5) * Math.PI) * 0.6;
+        }
+
+        if (p >= 1.0) {
+          // Vault complete!
+          z.isVaultingWindow = false;
+          z.targetBarrierId = undefined;
+          zMesh.position.set(z.vaultEndPos.x, z.vaultEndPos.y, z.vaultEndPos.z);
+          
+          if (!z.isDog) {
+            const legL = zMesh.getObjectByName('legL');
+            const legR = zMesh.getObjectByName('legR');
+            const armL = zMesh.getObjectByName('armL');
+            const armR = zMesh.getObjectByName('armR');
+            const torso = zMesh.getObjectByName('torso');
+            if (legL) legL.rotation.set(0, 0, 0);
+            if (legR) legR.rotation.set(0, 0, 0);
+            if (armL) armL.rotation.set(-Math.PI / 3, 0, 0);
+            if (armR) armR.rotation.set(-Math.PI / 3, 0, 0);
+            if (torso) torso.rotation.set(0, 0, 0);
+          }
+        }
+
+        // Sync position data
+        z.position.x = zMesh.position.x;
+        z.position.y = zMesh.position.y;
+        z.position.z = zMesh.position.z;
+        continue;
+      }
+
+      // ----------------------------------------------------
+      // B. BARRIER TARGETING & TEAR DOWN DETECTION
+      // ----------------------------------------------------
       let targetPos = playerPos;
       let blockedByBarrier: BarrierInstance | null = null;
       let isTargetingBarrier = false;
@@ -723,95 +905,156 @@ export class ZombieManager {
       if (!z.isDog && z.targetBarrierId !== undefined) {
         const tb = barriers.find(b => b.id === z.targetBarrierId);
         if (tb) {
-          const barrierVec = new THREE.Vector3(tb.position.x, tb.position.y, tb.position.z);
-          const distToBarrier = new THREE.Vector3(zMesh.position.x, 0, zMesh.position.z).distanceTo(new THREE.Vector3(tb.position.x, 0, tb.position.z));
-          
-          if (distToBarrier < 2.2 && tb.planks > 0) {
-            // Reached its designated barrier and it has planks
-            blockedByBarrier = tb;
-          } else if (distToBarrier < 0.3) {
-            // Planks are gone, zombie has walked through the barrier center
-            z.targetBarrierId = undefined;
+          const forwardX = Math.sin(tb.rotation);
+          const forwardZ = Math.cos(tb.rotation);
+          const outsideX = tb.position.x - forwardX * 1.5;
+          const outsideZ = tb.position.z - forwardZ * 1.5;
+          const barrierDist = new THREE.Vector3(zMesh.position.x, 0, zMesh.position.z).distanceTo(
+            new THREE.Vector3(tb.position.x, 0, tb.position.z)
+          );
+
+          if (tb.planks > 0) {
+            if (barrierDist < 2.3) {
+              // Reached barrier and planks remain -> stop and tear them down
+              blockedByBarrier = tb;
+            } else {
+              // Move towards barrier outside point
+              targetPos = new THREE.Vector3(outsideX, tb.position.y, outsideZ);
+              isTargetingBarrier = true;
+            }
           } else {
-            // Still walking to the barrier
-            targetPos = barrierVec;
-            isTargetingBarrier = true;
+            // Planks are destroyed (0 planks)! Trigger climb-through animation!
+            const baseY = tb.position.y >= 4.0 ? 4.5 : 0;
+            z.isVaultingWindow = true;
+            z.vaultProgress = 0;
+            z.vaultDuration = z.isDog ? 0.85 : 1.35;
+            z.vaultStartPos = {
+              x: tb.position.x - forwardX * 1.4,
+              y: baseY,
+              z: tb.position.z - forwardZ * 1.4,
+            };
+            z.vaultEndPos = {
+              x: tb.position.x + forwardX * 1.5,
+              y: baseY,
+              z: tb.position.z + forwardZ * 1.5,
+            };
+            z.vaultBarrierId = tb.id;
+            soundEngine.playZombieVaultWindow();
+
+            // Set immediate position to start of vault
+            zMesh.position.set(z.vaultStartPos.x, z.vaultStartPos.y, z.vaultStartPos.z);
+            z.position.x = zMesh.position.x;
+            z.position.y = zMesh.position.y;
+            z.position.z = zMesh.position.z;
+            continue;
           }
         } else {
           z.targetBarrierId = undefined;
         }
       }
 
-      if (blockedByBarrier && !isQuickReviveActive) {
+      if (isQuickReviveActive) {
+        // Quick Revive active: Stand completely still and do not attack or damage the player
+        z.isAttacking = false;
+        z.attackPending = false;
+        z.attackWindupTimer = 0;
+        z.attackAnimationTimer = 0;
+        z.attackCooldown = Math.max(z.attackCooldown, 3.0);
+
+        // Face towards the player while standing still in place
+        const dx = playerPos.x - zMesh.position.x;
+        const dz = playerPos.z - zMesh.position.z;
+        if (dx * dx + dz * dz > 0.01) {
+          zMesh.lookAt(playerPos.x, zMesh.position.y, playerPos.z);
+        }
+
+        // Idle standing posture (no walking/running limb movements)
+        if (!z.isDog) {
+          const legL = zMesh.getObjectByName('legL');
+          const legR = zMesh.getObjectByName('legR');
+          const armL = zMesh.getObjectByName('armL');
+          const armR = zMesh.getObjectByName('armR');
+
+          if (legL && legR) {
+            legL.rotation.x = 0;
+            legR.rotation.x = 0;
+          }
+          if (armL && armR) {
+            const idleBreathe = Math.sin(performance.now() * 0.003 + z.id) * 0.05;
+            armL.rotation.x = -Math.PI / 3 + idleBreathe;
+            armR.rotation.x = -Math.PI / 3 - idleBreathe;
+          }
+        }
+      } else if (blockedByBarrier) {
         // Tear down plank
+        zMesh.lookAt(blockedByBarrier.position.x, zMesh.position.y, blockedByBarrier.position.z);
+
         if (z.attackCooldown <= 0) {
           blockedByBarrier.planks--;
           if (blockedByBarrier.plankMeshes[blockedByBarrier.planks]) {
             blockedByBarrier.plankMeshes[blockedByBarrier.planks].visible = false;
           }
           soundEngine.playBarrierRepair();
-          z.attackCooldown = 1.4;
+          z.attackCooldown = 1.25;
           z.attackAnimationTimer = 0.45;
           z.isAttacking = true;
         }
+
+        // Tearing down planks arm animation
+        if (!z.isDog) {
+          const armL = zMesh.getObjectByName('armL');
+          const armR = zMesh.getObjectByName('armR');
+          const legL = zMesh.getObjectByName('legL');
+          const legR = zMesh.getObjectByName('legR');
+          if (legL && legR) {
+            legL.rotation.x = 0;
+            legR.rotation.x = 0;
+          }
+          if (armL && armR) {
+            const tearProgress = z.attackAnimationTimer > 0 ? 1 - z.attackAnimationTimer / 0.45 : 0;
+            const ripMotion = Math.sin(tearProgress * Math.PI) * 1.3;
+            armL.rotation.x = -Math.PI / 2.5 - ripMotion;
+            armR.rotation.x = -Math.PI / 2.5 - ripMotion;
+          }
+        }
       } else {
-        // Navigate towards player, away from player (Quick Revive), or waypoint
+        z.walkCycle += delta * (z.speed * 1.5);
+
+        // Navigate towards player or waypoint
         let waypoint = new THREE.Vector3(targetPos.x, targetPos.y - 1.8, targetPos.z);
         
-        if (isQuickReviveActive) {
-          // When Quick Revive is active, zombies stay away from the player
-          const zombieZone = this.getZone(zMesh.position);
-          const pZone = this.getZone(playerPos);
-          
-          const away = new THREE.Vector3(zMesh.position.x - playerPos.x, 0, zMesh.position.z - playerPos.z);
-          const distToPlayer = away.length();
-          if (distToPlayer < 0.05) {
-            const angle = (z.id * 1.618) % (Math.PI * 2);
-            away.set(Math.cos(angle), 0, Math.sin(angle));
-          } else {
-            away.normalize();
-          }
-
-          if (zombieZone === pZone) {
-            waypoint.set(
-              zMesh.position.x + away.x * 12,
-              zMesh.position.y,
-              zMesh.position.z + away.z * 12
-            );
-          } else {
-            // Stay away from player's room
-            if (zombieZone === 'courtyard' && (pZone === 'spawn' || pZone === 'balcony')) {
-              waypoint.set(0, zMesh.position.y, 40); // Flee deep into Courtyard
-            } else if (zombieZone === 'spawn' && (pZone === 'courtyard' || pZone === 'lab')) {
-              waypoint.set(0, zMesh.position.y, -12); // Flee deep into Spawn
-            } else if (zombieZone === 'lab' && (pZone === 'courtyard' || pZone === 'spawn' || pZone === 'balcony')) {
-              waypoint.set(-30, zMesh.position.y, 40); // Flee deep into Lab
-            } else if (zombieZone === 'balcony') {
-              waypoint.set(-10, zMesh.position.y, -22); // Flee far on balcony
-            } else {
-              waypoint.set(
-                zMesh.position.x + away.x * 12,
-                zMesh.position.y,
-                zMesh.position.z + away.z * 12
-              );
-            }
-          }
-        } else if (!isTargetingBarrier) {
+        if (!isTargetingBarrier) {
           const zombieZone = this.getZone(zMesh.position);
           const pZone = this.getZone(playerPos);
           if (zombieZone !== pZone) {
-            if (zombieZone === 'spawn' && (pZone === 'courtyard' || pZone === 'lab')) {
-              waypoint.set(0, zMesh.position.y, 14); // Cross boundary into Courtyard
-            } else if (zombieZone === 'courtyard' && (pZone === 'spawn' || pZone === 'balcony')) {
-              waypoint.set(0, zMesh.position.y, 10); // Cross boundary into Spawn
-            } else if (zombieZone === 'courtyard' && pZone === 'lab') {
-              waypoint.set(-20, zMesh.position.y, 32); // Cross boundary into Lab
-            } else if (zombieZone === 'lab' && (pZone === 'courtyard' || pZone === 'spawn' || pZone === 'balcony')) {
-              waypoint.set(-15, zMesh.position.y, 32); // Cross boundary into Courtyard
-            } else if (zombieZone === 'spawn' && pZone === 'balcony') {
-              waypoint.set(4, zMesh.position.y, -15); // Cross boundary onto Stairs/Balcony
-            } else if (zombieZone === 'balcony' && (pZone === 'spawn' || pZone === 'courtyard' || pZone === 'lab')) {
-              waypoint.set(4, zMesh.position.y, -9); // Cross boundary into Spawn
+            if (this.mapId === 'nacht_der_untoten') {
+              if (zombieZone === 'nacht_spawn' && pZone === 'nacht_help') {
+                waypoint.set(10, zMesh.position.y, 0); // Doorway into Help Room
+              } else if (zombieZone === 'nacht_help' && pZone === 'nacht_spawn') {
+                waypoint.set(10, zMesh.position.y, 0); // Doorway into Spawn Room
+              } else if (zombieZone === 'nacht_spawn' && pZone === 'nacht_upstairs') {
+                waypoint.set(-8.5, zMesh.position.y, -10.5); // Base of Spawn stairs
+              } else if (zombieZone === 'nacht_help' && pZone === 'nacht_upstairs') {
+                waypoint.set(25.5, zMesh.position.y, 10.5); // Base of Help stairs
+              } else if (zombieZone === 'nacht_upstairs' && pZone === 'nacht_spawn') {
+                waypoint.set(-8.5, zMesh.position.y, -3.2); // Top of Spawn stairs
+              } else if (zombieZone === 'nacht_upstairs' && pZone === 'nacht_help') {
+                waypoint.set(25.5, zMesh.position.y, 3.2); // Top of Help stairs
+              }
+            } else {
+              if (zombieZone === 'spawn' && (pZone === 'courtyard' || pZone === 'lab')) {
+                waypoint.set(0, zMesh.position.y, 14); // Cross boundary into Courtyard
+              } else if (zombieZone === 'courtyard' && (pZone === 'spawn' || pZone === 'balcony')) {
+                waypoint.set(0, zMesh.position.y, 10); // Cross boundary into Spawn
+              } else if (zombieZone === 'courtyard' && pZone === 'lab') {
+                waypoint.set(-20, zMesh.position.y, 32); // Cross boundary into Lab
+              } else if (zombieZone === 'lab' && (pZone === 'courtyard' || pZone === 'spawn' || pZone === 'balcony')) {
+                waypoint.set(-15, zMesh.position.y, 32); // Cross boundary into Courtyard
+              } else if (zombieZone === 'spawn' && pZone === 'balcony') {
+                waypoint.set(4, zMesh.position.y, -15); // Cross boundary onto Stairs/Balcony
+              } else if (zombieZone === 'balcony' && (pZone === 'spawn' || pZone === 'courtyard' || pZone === 'lab')) {
+                waypoint.set(4, zMesh.position.y, -9); // Cross boundary into Spawn
+              }
             }
           }
         }
@@ -854,8 +1097,8 @@ export class ZombieManager {
 
           zMesh.lookAt(zMesh.position.x + dirToWaypoint.x, zMesh.position.y, zMesh.position.z + dirToWaypoint.z);
 
-          // Attack player if within 3D swipe range (1.8 units) ONLY when Quick Revive is NOT active
-          if (!isQuickReviveActive && realDistToPlayer < 1.8 && !isTargetingBarrier) {
+          // Attack player if within 3D swipe range (1.8 units)
+          if (realDistToPlayer < 1.8 && !isTargetingBarrier) {
             if (z.attackCooldown <= 0 && z.attackWindupTimer <= 0) {
               z.attackWindupTimer = 0.45;
               z.attackPending = true;
@@ -879,9 +1122,8 @@ export class ZombieManager {
 
             // Move forward with wall collision
             const zRadius = z.isDog ? 0.35 : 0.38;
-            const currentSpeed = isQuickReviveActive ? Math.max(z.speed * 1.1, 2.2) : z.speed;
-            const moveX = dirToWaypoint.x * currentSpeed * delta;
-            const moveZ = dirToWaypoint.z * currentSpeed * delta;
+            const moveX = dirToWaypoint.x * z.speed * delta;
+            const moveZ = dirToWaypoint.z * z.speed * delta;
             this.moveWithWallCollision(zMesh, moveX, moveZ, colliders, zRadius);
           }
         }
@@ -928,12 +1170,14 @@ export class ZombieManager {
       const len = this.zombies.length;
       for (let a = 0; a < len; a++) {
         const za = this.zombies[a];
+        if (za.isVaultingWindow) continue;
         const posA = za.mesh.position;
         const rA = za.isDog ? DOG_BODY_RADIUS : ZOMBIE_BODY_RADIUS;
 
         // 1. Resolve against all other zombies
         for (let b = a + 1; b < len; b++) {
           const zb = this.zombies[b];
+          if (zb.isVaultingWindow) continue;
           const posB = zb.mesh.position;
           const rB = zb.isDog ? DOG_BODY_RADIUS : ZOMBIE_BODY_RADIUS;
           const minSafeDist = rA + rB; // ~0.84m clearance
@@ -989,6 +1233,10 @@ export class ZombieManager {
 
   public isInsidePlayableMap(position: THREE.Vector3): boolean {
     const { x, z } = position;
+    if (this.mapId === 'nacht_der_untoten') {
+      return x >= -12.0 && x <= 32.0 && z >= -12.0 && z <= 12.0;
+    }
+
     // 1. Spawn Room
     if (x >= -11.6 && x <= 11.6 && z >= -11.6 && z <= 12.0) return true;
     // 2. Courtyard
